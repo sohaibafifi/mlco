@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from numbers import Real
 from pathlib import Path
@@ -23,9 +23,15 @@ _ROUTING = frozenset({"tsp", "cvrp", "cvrptw", "vrptw"})
 _METHODS = frozenset({"neural", "nearest_neighbour", "pyvrp", "ortools", "cpsat", "lp"})
 
 
-def _options(seed: int, max_runtime: float, backend: str) -> None:
+def _seed_and_backend(seed: int, backend: str) -> None:
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**31:
         raise ValueError("seed must be an integer in [0, 2**31)")
+    if backend not in {"torch", "jax"}:
+        raise ValueError("backend must be torch or jax")
+
+
+def _options(seed: int, max_runtime: float, backend: str) -> None:
+    _seed_and_backend(seed, backend)
     if (
         isinstance(max_runtime, bool)
         or not isinstance(max_runtime, (int, float))
@@ -33,33 +39,13 @@ def _options(seed: int, max_runtime: float, backend: str) -> None:
         or max_runtime <= 0
     ):
         raise ValueError("max_runtime must be finite and positive")
-    if backend not in {"torch", "jax"}:
-        raise ValueError("backend must be torch or jax")
 
 
 def _metadata(instance: RoutingInstance, seed: int) -> dict[str, Any]:
-    fingerprint = hashlib.sha256()
-    fingerprint.update(
-        json.dumps(
-            {
-                "problem": instance.problem,
-                "capacity": instance.capacity,
-                "distance_convention": instance.distance_convention,
-                "node_ids": instance.node_ids,
-            },
-            sort_keys=True,
-        ).encode()
-    )
-    for key in ("coords", "demand", "time_windows", "service_time", "cost_matrix"):
-        value = getattr(instance, key)
-        if value is not None:
-            fingerprint.update(key.encode())
-            fingerprint.update(str(value.shape).encode())
-            fingerprint.update(np.ascontiguousarray(value, dtype="<f8").tobytes())
     return {
         "instance_name": instance.name,
         "source": str(instance.metadata.get("source", "memory")),
-        "instance_sha256": fingerprint.hexdigest(),
+        "instance_sha256": instance.fingerprint(),
         "distance_convention": instance.distance_convention,
         "node_ids": list(instance.node_ids or range(len(instance.coords))),
         "seed": seed,
@@ -218,13 +204,13 @@ def _saved_configuration(checkpoint: Path, problem: str, backend: str) -> dict[s
     return config
 
 
-def _neural_torch(instance: RoutingInstance, checkpoint: Path, device: str) -> list[list[int]]:
+_Decoder = Callable[[RoutingInstance], list[list[int]]]
+
+
+def _prepare_torch(instance: RoutingInstance, checkpoint: Path, device: str) -> _Decoder:
     import torch
 
     from neuro_co.core.factory import make_env, make_model
-    from neuro_co.core.inference import greedy_rollout_actions
-    from neuro_co.problems.cvrp.env import CVRPState
-    from neuro_co.problems.tsp.env import TSPState
 
     saved_config = _saved_configuration(checkpoint, instance.problem, "torch")
     payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
@@ -260,6 +246,17 @@ def _neural_torch(instance: RoutingInstance, checkpoint: Path, device: str) -> l
     )
     model = make_model(env, **arch).to(target)
     model.load_state_dict(payload["model"], strict=True)
+    return lambda current: _neural_torch(current, model, env, target)
+
+
+def _neural_torch(instance: RoutingInstance, model: Any, env: Any, target: Any) -> list[list[int]]:
+    import torch
+
+    from neuro_co.core.inference import greedy_rollout_actions
+    from neuro_co.problems.cvrp.env import CVRPState
+    from neuro_co.problems.tsp.env import TSPState
+
+    nodes = instance.num_nodes
     coords = torch.as_tensor(np.array(instance.coords), dtype=torch.float32, device=target)[None]
     if not bool(torch.isfinite(coords).all()):
         raise ValueError("Coordinates cannot be represented by the neural model's float32 dtype")
@@ -317,7 +314,7 @@ def _action_routes(actions: Any, problem: str) -> list[list[int]]:
     return routes
 
 
-def _neural_jax(instance: RoutingInstance, checkpoint: Path, device: str) -> list[list[int]]:
+def _prepare_jax(instance: RoutingInstance, checkpoint: Path, device: str) -> _Decoder:
     try:
         import jax
         import jax.numpy as jnp
@@ -370,63 +367,99 @@ def _neural_jax(instance: RoutingInstance, checkpoint: Path, device: str) -> lis
         )
         algo = JaxPOMO(model, env, n_starts=1)
         state, _, _, _ = load_checkpoint(checkpoint, algo.init(jax.random.key(0)))
-        coords = jnp.asarray(instance.coords, dtype=jnp.float32)[None]
-        if not bool(jnp.isfinite(coords).all()):
-            raise ValueError(
-                "Coordinates cannot be represented by the neural model's float32 dtype"
+        params = state.params
+        rollout = jax.jit(algo.greedy_rollout_actions)
+
+    def decode(current: RoutingInstance) -> list[list[int]]:
+        with jax.default_device(target):
+            coords = jnp.asarray(current.coords, dtype=jnp.float32)[None]
+            if not bool(jnp.isfinite(coords).all()):
+                raise ValueError(
+                    "Coordinates cannot be represented by the neural model's float32 dtype"
+                )
+            data = (
+                env.reset_from_coords(coords)
+                if current.problem == "tsp"
+                else env.reset_from_data(
+                    coords, jnp.asarray(current.demand, dtype=jnp.float32)[None]
+                )
             )
-        data = (
-            env.reset_from_coords(coords)
-            if instance.problem == "tsp"
-            else env.reset_from_data(coords, jnp.asarray(instance.demand, dtype=jnp.float32)[None])
-        )
-        actions = jax.jit(algo.greedy_rollout_actions)(state.params, data)
-        return _action_routes(np.asarray(jax.block_until_ready(actions))[0], instance.problem)
+            actions = rollout(params, data)
+            return _action_routes(np.asarray(jax.block_until_ready(actions))[0], current.problem)
+
+    return decode
 
 
-def _neural(
-    instance: RoutingInstance, checkpoint: Path, backend: str, device: str, seed: int
-) -> SolveResult:
-    if instance.problem not in {"tsp", "cvrp"}:
-        raise ValueError("Neural solve currently supports TSP and CVRP checkpoints")
-    if instance.cost_matrix is not None or instance.distance_convention == "explicit":
-        raise ValueError("Coordinate neural policies do not support explicit distance matrices")
-    if instance.problem == "cvrp":
-        assert instance.demand is not None and instance.capacity is not None
-    if instance.problem == "cvrp" and np.any(
-        cast(np.ndarray, instance.demand)[1:] > cast(float, instance.capacity)
-    ):
-        return SolveResult(
+class PreparedNeuralSolver:
+    """Sequential inference session retaining at most one shape-specific decoder.
+
+    Preparation, checkpoint hashing and JAX compilation happen on the first
+    compatible call. Each subsequent call constructs a fresh problem state and
+    independently validates the decoded routes. Drop the session to release its
+    reference to the model.
+    """
+
+    def __init__(self, checkpoint: Path, *, backend: str, device: str) -> None:
+        self._checkpoint = Path(checkpoint)
+        self._backend = backend
+        self._device = device
+        self._shape: tuple[str, int, float | None] | None = None
+        self._decoder: _Decoder | None = None
+        self._sha256: str | None = None
+
+    def is_warm(self, instance: RoutingInstance) -> bool:
+        """Whether the session can reuse its current model and environment."""
+        return self._shape == (instance.problem, instance.num_nodes, instance.capacity)
+
+    def __call__(self, instance: RoutingInstance, *, seed: int) -> SolveResult:
+        started = time.perf_counter()
+        _seed_and_backend(seed, self._backend)
+        if instance.problem not in {"tsp", "cvrp"}:
+            raise ValueError("Neural solve currently supports TSP and CVRP checkpoints")
+        if instance.cost_matrix is not None or instance.distance_convention == "explicit":
+            raise ValueError("Coordinate neural policies do not support explicit distance matrices")
+        if instance.problem == "cvrp":
+            assert instance.demand is not None and instance.capacity is not None
+            if np.any(instance.demand[1:] > instance.capacity):
+                return SolveResult(
+                    instance.problem,
+                    "neural",
+                    SolveStatus.INFEASIBLE,
+                    solver_status="CUSTOMER_DEMAND_EXCEEDS_CAPACITY",
+                    metadata=_metadata(instance, seed),
+                    runtime_s=time.perf_counter() - started,
+                )
+        if not self.is_warm(instance):
+            if not self._checkpoint.is_file():
+                raise FileNotFoundError(self._checkpoint)
+            with self._checkpoint.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if self._sha256 is not None and self._sha256 != digest:
+                raise ValueError("Checkpoint changed during the neural solve session")
+            self._decoder = None
+            self._shape = None
+            prepare = _prepare_torch if self._backend == "torch" else _prepare_jax
+            self._decoder = prepare(instance, self._checkpoint, self._device)
+            self._shape = (instance.problem, instance.num_nodes, instance.capacity)
+            self._sha256 = digest
+        assert self._decoder is not None
+        routes = self._decoder(instance)
+        result = SolveResult(
             instance.problem,
             "neural",
-            SolveStatus.INFEASIBLE,
-            solver_status="CUSTOMER_DEMAND_EXCEEDS_CAPACITY",
-            metadata=_metadata(instance, seed),
+            SolveStatus.FEASIBLE,
+            solution={"routes": routes},
+            solver_status="GREEDY_COMPLETE",
+            metadata={
+                "backend": self._backend,
+                "device": self._device,
+                "checkpoint": str(self._checkpoint.resolve()),
+                "checkpoint_path": str(self._checkpoint.resolve()),
+                "checkpoint_sha256": self._sha256,
+                "budget_scope": "max_runtime applies to classical search, not neural inference",
+            },
         )
-    if not checkpoint.is_file():
-        raise FileNotFoundError(checkpoint)
-    started = time.perf_counter()
-    routes = (
-        _neural_torch(instance, checkpoint, device)
-        if backend == "torch"
-        else _neural_jax(instance, checkpoint, device)
-    )
-    result = SolveResult(
-        instance.problem,
-        "neural",
-        SolveStatus.FEASIBLE,
-        solution={"routes": routes},
-        solver_status="GREEDY_COMPLETE",
-        metadata={
-            "backend": backend,
-            "device": device,
-            "checkpoint": str(checkpoint.resolve()),
-            "checkpoint_path": str(checkpoint.resolve()),
-            "checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
-            "budget_scope": "max_runtime applies to classical search, not neural inference",
-        },
-    )
-    return _checked(result, instance, started, seed)
+        return _checked(result, instance, started, seed)
 
 
 def _legacy_data(instance: RoutingInstance) -> dict[str, Any]:
@@ -469,6 +502,7 @@ def _classical(
         solver = get_solver("cvrptw", method)
         result = solver(
             _legacy_data(instance),
+            seed=seed,
             max_runtime=max_runtime,
             return_result=True,
             cost_matrix=instance.distance_matrix(),
@@ -630,8 +664,9 @@ def solve(
     if method == "neural":
         if checkpoint is None:
             raise ValueError("Neural solve requires a checkpoint")
-        return _neural(supplied, Path(checkpoint), backend, device, seed)
+        session = PreparedNeuralSolver(Path(checkpoint), backend=backend, device=device)
+        return session(supplied, seed=seed)
     return _classical(supplied, method, seed, max_runtime)
 
 
-__all__ = ["solve"]
+__all__ = ["PreparedNeuralSolver", "solve"]

@@ -13,10 +13,19 @@ registry defines the available problems.
 from __future__ import annotations
 
 import argparse
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from neuro_co.cli.runners import EvalArgs, TrainArgs, eval_run, train_run
 from neuro_co.cli.training import TrainingConfig
+
+if TYPE_CHECKING:
+    from neuro_co.cli.runners import TrainArgs
+
+
+def train_run(args: TrainArgs) -> dict[str, Any]:
+    """Keep the CLI training entry point available without loading Torch for the catalogue."""
+    from neuro_co.cli import runners
+
+    return runners.train_run(args)
 
 
 def _add_train(sub: Any) -> None:
@@ -91,8 +100,13 @@ def main(argv: list[str] | None = None) -> None:
 
     # Subcommands with their own parsers delegate lazily to keep core deps light.
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] == "solve":
-        from neuro_co.cli.solve import main_cli
+    if argv and argv[0] in {"solve", "benchmark", "models"}:
+        if argv[0] == "models":
+            from neuro_co.cli.models import main_cli
+        elif argv[0] == "benchmark":
+            from neuro_co.cli.benchmark import main_cli
+        else:
+            from neuro_co.cli.solve import main_cli
 
         raise SystemExit(main_cli(argv[1:]))
     if argv and argv[0] == "probe":
@@ -116,7 +130,7 @@ def main(argv: list[str] | None = None) -> None:
 
     parser = argparse.ArgumentParser(
         prog="neuroco",
-        epilog="Other commands: solve, probe, results, figures, stats, experiment, budget. "
+        epilog="Other commands: solve, benchmark, models, probe, results, figures, stats, experiment, budget. "
         "Use COMMAND --help for their options.",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -126,8 +140,12 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.cmd == "train":
+        from neuro_co.cli.runners import TrainArgs
+
         train_run(TrainArgs(**{name: value for name, value in vars(args).items() if name != "cmd"}))
     elif args.cmd == "eval":
+        from neuro_co.cli.runners import EvalArgs, eval_run
+
         eval_run(
             EvalArgs(
                 problem=args.problem,

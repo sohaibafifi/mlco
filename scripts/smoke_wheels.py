@@ -108,6 +108,12 @@ def check_profile(dist: Path, profile: str, python: str, *, offline: bool = Fals
         if profile != "minimal":
             neuroco = executable.parent / ("neuroco.exe" if os.name == "nt" else "neuroco")
             subprocess.run([str(neuroco), "--help"], cwd=work, env=env, check=True)
+            info = subprocess.check_output(
+                [str(neuroco), "models", "info", "cvrp50-aet", "--json"],
+                cwd=work,
+                env=env,
+            )
+            assert json.loads(info)["capacity"] == 40
             if profile == "full":
                 for command in ("neuroco-scale", "neuroco-aet-report", "neuroco-explain-report"):
                     entrypoint = executable.parent / (command + (".exe" if os.name == "nt" else ""))
@@ -180,6 +186,27 @@ def check_profile(dist: Path, profile: str, python: str, *, offline: bool = Fals
                 )
                 result = json.loads((work / "solution.json").read_text())
                 assert result["feasible"] is True and result["status"] == "feasible"
+            benchmark = [
+                str(neuroco),
+                "benchmark",
+                str(instance),
+                "--methods",
+                "nn,neural",
+                "--ckpt",
+                checkpoint,
+                "--out-dir",
+                "benchmark",
+                "--parquet" if profile == "report" else "--no-parquet",
+            ]
+            subprocess.run(benchmark, cwd=work, env=env, check=True)
+            out = work / "benchmark"
+            assert (out / "report.html").is_file()
+            assert (out / "results.parquet").exists() == (profile == "report")
+            summary = json.loads((out / "summary.json").read_text())
+            assert summary["n_rows"] == 2 and summary["comparisons"][0]["n"] == 1
+            csv = (out / "results.csv").read_bytes()
+            subprocess.run([*benchmark, "--resume"], cwd=work, env=env, check=True)
+            assert csv == (out / "results.csv").read_bytes()
     print(f"[wheels] {profile}: passed", flush=True)
 
 

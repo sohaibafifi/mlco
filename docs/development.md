@@ -60,7 +60,8 @@ On systems without Make, run the commands in the Makefile directly.
 environments outside the checkout. It checks minimal `core+problems`, CLI, and
 CLI reporting profiles, plus a full profile installing all ten distributions
 and the classical solver extra. All profiles exercise the solve API; command
-profiles also export heuristic and neural solutions, and the full profile checks
+profiles also inspect the bundled catalogue, export heuristic and neural solutions,
+and run and resume a paired benchmark. The full profile checks
 the OR-Tools and PyVRP adapters. The reporting profile executes the complete CPU
 smoke recipe. CI runs these
 checks on Python 3.11 and 3.12. To check one profile:

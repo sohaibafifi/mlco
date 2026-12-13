@@ -7,22 +7,17 @@ import json
 from pathlib import Path
 
 from .artifacts import atomic_write_json, write_run
+from .policy_options import add_policy_options, select_policy
 
 
 def main_cli(argv: list[str] | None = None) -> int:
-    from neuro_co.problems import solve
+    from neuro_co.problems import load_instance, solve
 
     parser = argparse.ArgumentParser(prog="neuroco solve", description=__doc__)
     parser.add_argument("instance", type=Path, help="One JSON, NPZ, .tsp, or .vrp instance.")
     parser.add_argument("--problem", help="Problem name when it is absent from the input file.")
     parser.add_argument("--method", help="neural, nearest_neighbour, pyvrp, ortools, or cpsat.")
-    parser.add_argument("--ckpt", "--ckpt-path", dest="checkpoint", type=Path)
-    parser.add_argument("--backend", choices=["torch", "jax"], default="torch")
-    parser.add_argument("--device", default="cpu")
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument(
-        "--max-runtime", type=float, default=5.0, help="Classical solver budget in seconds."
-    )
+    add_policy_options(parser)
     output = parser.add_mutually_exclusive_group()
     output.add_argument(
         "--out", type=Path, help="Write the result as JSON (also printed to stdout)."
@@ -37,19 +32,30 @@ def main_cli(argv: list[str] | None = None) -> int:
         and (not args.out_dir.is_dir() or any(args.out_dir.iterdir()))
     ):
         parser.error("--out-dir must be empty; choose a new solve directory")
-    method = args.method or ("neural" if args.checkpoint is not None else "nearest_neighbour")
+    method = args.method or (
+        "neural" if args.checkpoint is not None or args.model is not None else "nearest_neighbour"
+    )
     try:
+        if args.model is not None and method != "neural":
+            raise ValueError("--model requires --method neural")
+        supplied = (
+            load_instance(args.instance, problem=args.problem) if args.model is not None else None
+        )
+        policy = select_policy(args, [supplied] if supplied is not None else [])
         result = solve(
-            args.instance,
+            supplied if supplied is not None else args.instance,
             problem=args.problem,
             method=method,
-            checkpoint=args.checkpoint,
-            backend=args.backend,
+            checkpoint=policy.checkpoint,
+            backend=policy.backend,
             device=args.device,
             seed=args.seed,
             max_runtime=args.max_runtime,
         )
         payload = result.to_dict()
+        if policy.model:
+            payload["metadata"].update(policy.metadata())
+            payload["metadata"]["capacity"] = supplied.capacity if supplied else None
     except (ValueError, TypeError, OSError, ImportError, KeyError, RuntimeError) as error:
         parser.error(str(error))
     if args.out is not None:
@@ -61,11 +67,12 @@ def main_cli(argv: list[str] | None = None) -> int:
             kind="solve",
             problem=result.problem,
             seed=args.seed,
-            backend=args.backend if method == "neural" else method,
+            backend=policy.backend if method == "neural" else method,
             config={
                 "method": result.method,
                 "instance": str(args.instance.resolve()),
-                "checkpoint": str(args.checkpoint.resolve()) if args.checkpoint else None,
+                "checkpoint": str(policy.checkpoint.resolve()) if policy.checkpoint else None,
+                **policy.metadata(),
                 "solve_status": payload["status"],
                 "sense": result.sense,
                 "device": args.device,

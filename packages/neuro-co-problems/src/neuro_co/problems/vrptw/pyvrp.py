@@ -95,6 +95,7 @@ def solve_cvrptw(
     *,
     return_result: Literal[False] = False,
     cost_matrix: Any | None = None,
+    seed: int = 0,
 ) -> tuple[list[int], float]: ...
 
 
@@ -105,6 +106,7 @@ def solve_cvrptw(
     *,
     return_result: Literal[True],
     cost_matrix: Any | None = None,
+    seed: int = 0,
 ) -> SolveResult: ...
 
 
@@ -114,10 +116,11 @@ def solve_cvrptw(
     *,
     return_result: bool = False,
     cost_matrix: Any | None = None,
+    seed: int = 0,
 ) -> tuple[list[int], float] | SolveResult:
     started = time.perf_counter()
     data = instance2data(instance, SCALING_FACTOR, cost_matrix=cost_matrix)
-    result = _solve(data, MaxRuntime(max_runtime), display=False)
+    result = _solve(data, MaxRuntime(max_runtime), seed=seed, display=False)
     if return_result:
         if not result.is_feasible() or not result.best.is_complete():
             return SolveResult(

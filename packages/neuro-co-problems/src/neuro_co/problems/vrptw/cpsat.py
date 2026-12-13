@@ -60,6 +60,7 @@ def solve_cvrptw_cpsat(
     feasibility_only: bool = False,
     return_result: Literal[False] = False,
     cost_matrix: Any | None = None,
+    seed: int = 0,
 ) -> tuple[list[list[int]], float]: ...
 
 
@@ -71,6 +72,7 @@ def solve_cvrptw_cpsat(
     feasibility_only: bool = False,
     return_result: Literal[True],
     cost_matrix: Any | None = None,
+    seed: int = 0,
 ) -> SolveResult: ...
 
 
@@ -81,6 +83,7 @@ def solve_cvrptw_cpsat(
     feasibility_only: bool = False,
     return_result: bool = False,
     cost_matrix: Any | None = None,
+    seed: int = 0,
 ) -> tuple[list[list[int]], float] | SolveResult:
     """Solve one CVRPTW instance with raw CP-SAT.
 
@@ -199,6 +202,7 @@ def solve_cvrptw_cpsat(
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = float(max_runtime)
+    solver.parameters.random_seed = seed
     # Outer ProcessPoolExecutor already parallelises over instances,
     # so keep CP-SAT single-threaded to avoid oversubscription.
     solver.parameters.num_search_workers = 1

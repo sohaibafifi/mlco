@@ -46,6 +46,19 @@ uv run --no-sync neuroco solve instance.vrp --ckpt outputs/cvrp/best.pt --out so
 The [solve API and command](docs/solving.md) also support reference heuristics and
 optional classical backends, with a common result and explicit solver status.
 
+Compare a pretrained model with nearest neighbour on a CVRP corpus with capacity 40:
+
+```bash
+uv run --no-sync neuroco models list --solve-only
+uv run --no-sync neuroco models info cvrp50-aet
+uv run --no-sync neuroco benchmark instances/ --model cvrp50-aet --out-dir outputs/benchmark
+```
+
+See the [model catalogue](docs/models.md) for a runnable example using the
+included data and [benchmarking](docs/benchmark.md) for paired comparisons,
+time budgets and resumption. Pretrained checkpoint packs are documented in
+[checkpoint releases](docs/checkpoints.md).
+
 ## Packages
 
 | Package | Purpose |

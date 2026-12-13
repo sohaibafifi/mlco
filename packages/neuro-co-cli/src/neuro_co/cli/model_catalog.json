@@ -1,0 +1,888 @@
+{
+  "assets": {
+    "cvrp50-aet": {
+      "archive": "mlco-checkpoints-v0.2.0-cvrp50-aet.tar.gz",
+      "archive_bytes": 16431058,
+      "archive_sha256": "61dea0589a5053a3a3fd338765f17434873f1ad032e97fa82841fb21fe3af51b",
+      "checksums_sha256": "1a608105b2eb0a633d5ce99b6950a2c723bdec1c353a8ed7ffbc03a817ef8d4a",
+      "compatible_mlco_version": "0.2.0",
+      "license": "MIT",
+      "models": [
+        {
+          "aliases": [
+            "cvrp50-aet-seed1",
+            "cvrp50-q40-am-pomo-seed1",
+            "cvrp50-aet"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "capacity": 40.0,
+            "max_demand": 9
+          },
+          "filename": "models/cvrp50-q40-am-pomo-seed1/final.pt",
+          "name": "torch-cvrp50-q40-am-pomo-seed1",
+          "problem": "cvrp",
+          "seed": 1,
+          "selection": "final epoch; no best-checkpoint selection",
+          "sha256": "340e3cb3bc724273b3491a27799f5b6cf6df64bfd8a02f773d9106328e426c7e",
+          "size": 50,
+          "training": {
+            "completed_epochs": 40,
+            "items_processed": 800000,
+            "optimizer_steps": 3160
+          }
+        },
+        {
+          "aliases": [
+            "cvrp50-aet-seed2",
+            "cvrp50-q40-am-pomo-seed2"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "capacity": 40.0,
+            "max_demand": 9
+          },
+          "filename": "models/cvrp50-q40-am-pomo-seed2/final.pt",
+          "name": "torch-cvrp50-q40-am-pomo-seed2",
+          "problem": "cvrp",
+          "seed": 2,
+          "selection": "final epoch; no best-checkpoint selection",
+          "sha256": "dd1033e634080b006a2b159fb16c3c67bfff4de9697f7c40f05f410084794b38",
+          "size": 50,
+          "training": {
+            "completed_epochs": 40,
+            "items_processed": 800000,
+            "optimizer_steps": 3160
+          }
+        },
+        {
+          "aliases": [
+            "cvrp50-aet-seed3",
+            "cvrp50-q40-am-pomo-seed3"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "capacity": 40.0,
+            "max_demand": 9
+          },
+          "filename": "models/cvrp50-q40-am-pomo-seed3/final.pt",
+          "name": "torch-cvrp50-q40-am-pomo-seed3",
+          "problem": "cvrp",
+          "seed": 3,
+          "selection": "final epoch; no best-checkpoint selection",
+          "sha256": "2f83ad78657b77ac254e071140dc542cd426f07dca672317d3a2aec099a9f117",
+          "size": 50,
+          "training": {
+            "completed_epochs": 40,
+            "items_processed": 800000,
+            "optimizer_steps": 3160
+          }
+        },
+        {
+          "aliases": [
+            "cvrp50-aet-seed4",
+            "cvrp50-q40-am-pomo-seed4"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "capacity": 40.0,
+            "max_demand": 9
+          },
+          "filename": "models/cvrp50-q40-am-pomo-seed4/final.pt",
+          "name": "torch-cvrp50-q40-am-pomo-seed4",
+          "problem": "cvrp",
+          "seed": 4,
+          "selection": "final epoch; no best-checkpoint selection",
+          "sha256": "04412cd9df452c84c18d70256590f427ec340b2692644477eac1f0c519c6eef5",
+          "size": 50,
+          "training": {
+            "completed_epochs": 40,
+            "items_processed": 800000,
+            "optimizer_steps": 3160
+          }
+        },
+        {
+          "aliases": [
+            "cvrp50-aet-seed5",
+            "cvrp50-q40-am-pomo-seed5"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "capacity": 40.0,
+            "max_demand": 9
+          },
+          "filename": "models/cvrp50-q40-am-pomo-seed5/final.pt",
+          "name": "torch-cvrp50-q40-am-pomo-seed5",
+          "problem": "cvrp",
+          "seed": 5,
+          "selection": "final epoch; no best-checkpoint selection",
+          "sha256": "a347b21b97b80801a3634469d2bbec41b9ec2f4c489a24290d4a107335db1195",
+          "size": 50,
+          "training": {
+            "completed_epochs": 40,
+            "items_processed": 800000,
+            "optimizer_steps": 3160
+          }
+        },
+        {
+          "aliases": [
+            "cvrp50-aet-seed6",
+            "cvrp50-q40-am-pomo-seed6"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "capacity": 40.0,
+            "max_demand": 9
+          },
+          "filename": "models/cvrp50-q40-am-pomo-seed6/final.pt",
+          "name": "torch-cvrp50-q40-am-pomo-seed6",
+          "problem": "cvrp",
+          "seed": 6,
+          "selection": "final epoch; no best-checkpoint selection",
+          "sha256": "9627aeffe3f614251bae199b16ea24b8de84635eb905eebe82df433f02610761",
+          "size": 50,
+          "training": {
+            "completed_epochs": 40,
+            "items_processed": 800000,
+            "optimizer_steps": 3160
+          }
+        }
+      ],
+      "uncompressed_bytes": 17902001
+    },
+    "jax": {
+      "archive": "mlco-checkpoints-v0.2.0-jax.tar.gz",
+      "archive_bytes": 16386332,
+      "archive_sha256": "ae880781186badb17a8416c3343a3b95a7f3c4861ad160cc072847929451800c",
+      "checksums_sha256": "cec3d714b61acfb41d92fcb6f7f4e960bb57372324d25a4e13380396fb81edfc",
+      "compatible_mlco_version": "0.2.0",
+      "license": "MIT",
+      "models": [
+        {
+          "aliases": [
+            "cvrp20-jax"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "jax",
+          "environment": {
+            "capacity": 50.0,
+            "max_demand": 9
+          },
+          "filename": "models/cvrp20-am-pomo-seed42/best.npz",
+          "name": "jax-cvrp20-am-pomo-seed42",
+          "problem": "cvrp",
+          "seed": 42,
+          "selection": "lowest validation cost",
+          "sha256": "5bdbc0f6eae8a5ccd903140e7d0115686edeaadb952937ac6f3a4099a415366e",
+          "size": 20,
+          "training": {
+            "best_step": 1000,
+            "completed_epochs": 10,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "tsp20-jax"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "jax",
+          "environment": {},
+          "filename": "models/tsp20-am-pomo-seed42/best.npz",
+          "name": "jax-tsp20-am-pomo-seed42",
+          "problem": "tsp",
+          "seed": 42,
+          "selection": "lowest validation cost",
+          "sha256": "9d12b097badd039419a5ed14bfdd7744d46245ab4e1d33d9d292fe95a4a774ba",
+          "size": 20,
+          "training": {
+            "best_step": 1000,
+            "completed_epochs": 10,
+            "steps_per_epoch": 100
+          }
+        }
+      ],
+      "uncompressed_bytes": 17877249
+    },
+    "scale": {
+      "archive": "mlco-checkpoints-v0.2.0-scale.tar.gz",
+      "archive_bytes": 59222220,
+      "archive_sha256": "ab2a096677de4dfcae54dffd41fd385be3d1c769431e363da922b05a35861d12",
+      "checksums_sha256": "26b128175ec138dc7b12e663a623a01d1cd4681a5e06d2a7b1b6b4171caed442",
+      "compatible_mlco_version": "0.2.0",
+      "license": "MIT",
+      "models": [
+        {
+          "aliases": [
+            "s1-q30-seed0"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 30.0
+          },
+          "filename": "models/s1-q30-seed0/checkpoint.pt",
+          "name": "scale-s1-q30-seed0",
+          "problem": "cvrp",
+          "seed": 0,
+          "selection": "final training checkpoint",
+          "sha256": "47d37a42bfc0aadb8911ae18b52a0685c5ac3e82d2d373972d6841efece1e9e5",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        },
+        {
+          "aliases": [
+            "s1-q30-seed1"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 30.0
+          },
+          "filename": "models/s1-q30-seed1/checkpoint.pt",
+          "name": "scale-s1-q30-seed1",
+          "problem": "cvrp",
+          "seed": 1,
+          "selection": "final training checkpoint",
+          "sha256": "d1d655c0d581773beaa68bc1e3c87b06759d9a7c8ec104859434bc5af044fc39",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        },
+        {
+          "aliases": [
+            "s1-q30-seed2"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 30.0
+          },
+          "filename": "models/s1-q30-seed2/checkpoint.pt",
+          "name": "scale-s1-q30-seed2",
+          "problem": "cvrp",
+          "seed": 2,
+          "selection": "final training checkpoint",
+          "sha256": "d87d2eef7858954288106daf8d965a24b56e236af0bcec7d6f9b7660a5469d3e",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        },
+        {
+          "aliases": [
+            "s2-q30-seed0"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 30.0
+          },
+          "filename": "models/s2-q30-seed0/checkpoint.pt",
+          "name": "scale-s2-q30-seed0",
+          "problem": "cvrp",
+          "seed": 0,
+          "selection": "final training checkpoint",
+          "sha256": "7c8baba2a447f87971c0f5655187537ce31229d99856d40927125aaf99dabb1d",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        },
+        {
+          "aliases": [
+            "s2-q30-seed1"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 30.0
+          },
+          "filename": "models/s2-q30-seed1/checkpoint.pt",
+          "name": "scale-s2-q30-seed1",
+          "problem": "cvrp",
+          "seed": 1,
+          "selection": "final training checkpoint",
+          "sha256": "5a3ea5c8e4558e13c5106c76fecb1d32c04a532042a91e8e7986425100b54cdb",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        },
+        {
+          "aliases": [
+            "s2-q30-seed2"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 30.0
+          },
+          "filename": "models/s2-q30-seed2/checkpoint.pt",
+          "name": "scale-s2-q30-seed2",
+          "problem": "cvrp",
+          "seed": 2,
+          "selection": "final training checkpoint",
+          "sha256": "39b11b544fb5cbc516d8c4ea5c3199d382ec1e99e9874f55fa524e1ea298eada",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        },
+        {
+          "aliases": [
+            "s3-q250-seed0"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 250.0
+          },
+          "filename": "models/s3-q250-seed0/checkpoint.pt",
+          "name": "scale-s3-q250-seed0",
+          "problem": "cvrp",
+          "seed": 0,
+          "selection": "final training checkpoint",
+          "sha256": "f5b443fe30c7756c1be066da46076c6ea2f9e5258d92e6a2db9bb24fb2e1d09c",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        },
+        {
+          "aliases": [
+            "s3-q250-seed1"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 250.0
+          },
+          "filename": "models/s3-q250-seed1/checkpoint.pt",
+          "name": "scale-s3-q250-seed1",
+          "problem": "cvrp",
+          "seed": 1,
+          "selection": "final training checkpoint",
+          "sha256": "f977e485890a209219325e067633533cfcf2b8f022fa28df0e01dd10bb6bb084",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        },
+        {
+          "aliases": [
+            "s3-q250-seed2"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 250.0
+          },
+          "filename": "models/s3-q250-seed2/checkpoint.pt",
+          "name": "scale-s3-q250-seed2",
+          "problem": "cvrp",
+          "seed": 2,
+          "selection": "final training checkpoint",
+          "sha256": "d7bce688288a48a68a9701e79881de8854f356f9516025f6f512a86cdaf1915b",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        },
+        {
+          "aliases": [
+            "s3-q30-seed0"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 30.0
+          },
+          "filename": "models/s3-q30-seed0/checkpoint.pt",
+          "name": "scale-s3-q30-seed0",
+          "problem": "cvrp",
+          "seed": 0,
+          "selection": "final training checkpoint",
+          "sha256": "75f3bd2acc5877781a0dca25adc5d1e509545e4314999bafbebc29eb982dedd1",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        },
+        {
+          "aliases": [
+            "s3-q30-seed1"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 30.0
+          },
+          "filename": "models/s3-q30-seed1/checkpoint.pt",
+          "name": "scale-s3-q30-seed1",
+          "problem": "cvrp",
+          "seed": 1,
+          "selection": "final training checkpoint",
+          "sha256": "4aa243a39e83fdb41cd7094869f4b6204133d013bca3a660b4b4a04b5322289e",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        },
+        {
+          "aliases": [
+            "s3-q30-seed2"
+          ],
+          "architecture": null,
+          "backend": "scale",
+          "environment": {
+            "capacity": 30.0
+          },
+          "filename": "models/s3-q30-seed2/checkpoint.pt",
+          "name": "scale-s3-q30-seed2",
+          "problem": "cvrp",
+          "seed": 2,
+          "selection": "final training checkpoint",
+          "sha256": "f4f2c42ae407eb70d28131cf5137fed1436a0ef02709e486f9bfdbfd9eae4f57",
+          "size": 1000,
+          "training": {
+            "completed_step": 2000
+          }
+        }
+      ],
+      "uncompressed_bytes": 64479087
+    },
+    "torch": {
+      "archive": "mlco-checkpoints-v0.2.0-torch.tar.gz",
+      "archive_bytes": 38353254,
+      "archive_sha256": "7432fdb3a1ce7e71fd607ebe8f171775678ba6c075464eb79908ad424443c899",
+      "checksums_sha256": "361ae0e137d1db5fbe7fb8d01ad26e07186d82c6ed40aa89b3f65fc1ddd1bf93",
+      "compatible_mlco_version": "0.2.0",
+      "license": "MIT",
+      "models": [
+        {
+          "aliases": [
+            "cvrp20-torch",
+            "cvrp20"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "capacity": 50.0,
+            "max_demand": 9
+          },
+          "filename": "models/cvrp20-am-pomo-seed42/best.pt",
+          "name": "torch-cvrp20-am-pomo-seed42",
+          "problem": "cvrp",
+          "seed": 42,
+          "selection": "lowest validation cost",
+          "sha256": "62efeda2cb66d69bbb5571d3acd4fe4b786d393499bad8155e60271c9a35c6cd",
+          "size": 20,
+          "training": {
+            "best_step": 1000,
+            "completed_epochs": 10,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "cvrptw50-am-pomo-seed0"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "capacity": 50.0,
+            "horizon": 10.0,
+            "window_width": 2.0
+          },
+          "filename": "models/cvrptw50-am-pomo-seed0/best.pt",
+          "name": "torch-cvrptw50-am-pomo-seed0",
+          "problem": "cvrptw",
+          "seed": 0,
+          "selection": "best validation reward",
+          "sha256": "ee9d12886b2f93dffee2c6604bf0b4b30bf533ab37f4034b5c128614659e17c2",
+          "size": 50,
+          "training": {
+            "completed_epochs": 100,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "cvrptw50-am-pomo-seed1"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "capacity": 50.0,
+            "horizon": 10.0,
+            "window_width": 2.0
+          },
+          "filename": "models/cvrptw50-am-pomo-seed1/best.pt",
+          "name": "torch-cvrptw50-am-pomo-seed1",
+          "problem": "cvrptw",
+          "seed": 1,
+          "selection": "best validation reward",
+          "sha256": "3a36630694c238d1422f6d675ba0b904c13c0cd13422f47813a8d9344bc8cbf3",
+          "size": 50,
+          "training": {
+            "completed_epochs": 100,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "cvrptw50-am-pomo-seed2"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "capacity": 50.0,
+            "horizon": 10.0,
+            "window_width": 2.0
+          },
+          "filename": "models/cvrptw50-am-pomo-seed2/best.pt",
+          "name": "torch-cvrptw50-am-pomo-seed2",
+          "problem": "cvrptw",
+          "seed": 2,
+          "selection": "best validation reward",
+          "sha256": "6084e91c093039f56ec0a4240ef802dc251489899a8af9cb8a79386ef22b465d",
+          "size": 50,
+          "training": {
+            "completed_epochs": 100,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "fjsp10-am-pomo-seed0"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "num_machines": 5,
+            "ops_per_job": 3
+          },
+          "filename": "models/fjsp10-am-pomo-seed0/best.pt",
+          "name": "torch-fjsp10-am-pomo-seed0",
+          "problem": "fjsp",
+          "seed": 0,
+          "selection": "best validation reward",
+          "sha256": "421eaf21fe4ebc610083c8adc9d68a45cf37bc445df76dfcf5ce1583a0e8ee0d",
+          "size": 10,
+          "training": {
+            "completed_epochs": 100,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "fjsp10-am-pomo-seed1"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "num_machines": 5,
+            "ops_per_job": 3
+          },
+          "filename": "models/fjsp10-am-pomo-seed1/best.pt",
+          "name": "torch-fjsp10-am-pomo-seed1",
+          "problem": "fjsp",
+          "seed": 1,
+          "selection": "best validation reward",
+          "sha256": "d14842f99b918268fa27f6e6c9654e7c0cbb8be3a9f4a4eb982926a2c5f87be2",
+          "size": 10,
+          "training": {
+            "completed_epochs": 100,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "fjsp10-am-pomo-seed2"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "num_machines": 5,
+            "ops_per_job": 3
+          },
+          "filename": "models/fjsp10-am-pomo-seed2/best.pt",
+          "name": "torch-fjsp10-am-pomo-seed2",
+          "problem": "fjsp",
+          "seed": 2,
+          "selection": "best validation reward",
+          "sha256": "afd24dfff987fcb46bbf6dd14012591de9555e89354c0168856393f4cefdd617",
+          "size": 10,
+          "training": {
+            "completed_epochs": 100,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "op50-am-pomo-seed0"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "budget": 3.0
+          },
+          "filename": "models/op50-am-pomo-seed0/best.pt",
+          "name": "torch-op50-am-pomo-seed0",
+          "problem": "op",
+          "seed": 0,
+          "selection": "best validation reward",
+          "sha256": "a93a136c50d2a0515202525393756eaabbf0a0e07447a7010614b0a462d1bbb0",
+          "size": 50,
+          "training": {
+            "completed_epochs": 30,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "op50-am-pomo-seed1"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "budget": 3.0
+          },
+          "filename": "models/op50-am-pomo-seed1/best.pt",
+          "name": "torch-op50-am-pomo-seed1",
+          "problem": "op",
+          "seed": 1,
+          "selection": "best validation reward",
+          "sha256": "29c78a9fd9681f8287e5097dc0e2ad3f3d2f55173cc23ea72984c7602fc161a2",
+          "size": 50,
+          "training": {
+            "completed_epochs": 30,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "op50-am-pomo-seed2"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {
+            "budget": 3.0
+          },
+          "filename": "models/op50-am-pomo-seed2/best.pt",
+          "name": "torch-op50-am-pomo-seed2",
+          "problem": "op",
+          "seed": 2,
+          "selection": "best validation reward",
+          "sha256": "df11a1a6beadf0917a2a8eab14ebf079ad4657790c74aba9cd3b1473d4ae658f",
+          "size": 50,
+          "training": {
+            "completed_epochs": 30,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "pdp50-am-pomo-seed0"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {},
+          "filename": "models/pdp50-am-pomo-seed0/best.pt",
+          "name": "torch-pdp50-am-pomo-seed0",
+          "problem": "pdp",
+          "seed": 0,
+          "selection": "best validation reward",
+          "sha256": "43c29e03bc5efc206fb01a49f6163301f479c36f851f17930bbe206e7d764900",
+          "size": 50,
+          "training": {
+            "completed_epochs": 30,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "pdp50-am-pomo-seed1"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {},
+          "filename": "models/pdp50-am-pomo-seed1/best.pt",
+          "name": "torch-pdp50-am-pomo-seed1",
+          "problem": "pdp",
+          "seed": 1,
+          "selection": "best validation reward",
+          "sha256": "af2f8b36576a9e88ef856861fdee9c315c6115331399b87489767314c6e37d6a",
+          "size": 50,
+          "training": {
+            "completed_epochs": 30,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "pdp50-am-pomo-seed2"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {},
+          "filename": "models/pdp50-am-pomo-seed2/best.pt",
+          "name": "torch-pdp50-am-pomo-seed2",
+          "problem": "pdp",
+          "seed": 2,
+          "selection": "best validation reward",
+          "sha256": "ede6dce342e961100b80a76e3a124d239d3e2c2dc53990f115b21d84bbc219a1",
+          "size": 50,
+          "training": {
+            "completed_epochs": 30,
+            "steps_per_epoch": 100
+          }
+        },
+        {
+          "aliases": [
+            "tsp20-torch",
+            "tsp20"
+          ],
+          "architecture": {
+            "backbone": "am",
+            "hidden_dim": 128,
+            "num_heads": 8,
+            "num_layers": 3
+          },
+          "backend": "torch",
+          "environment": {},
+          "filename": "models/tsp20-am-pomo-seed42/best.pt",
+          "name": "torch-tsp20-am-pomo-seed42",
+          "problem": "tsp",
+          "seed": 42,
+          "selection": "lowest validation cost",
+          "sha256": "070d7dda42e99c1385b0949de98b62edf02b22259daa6465fbb06e7fd41c7911",
+          "size": 20,
+          "training": {
+            "best_step": 1000,
+            "completed_epochs": 10,
+            "steps_per_epoch": 100
+          }
+        }
+      ],
+      "uncompressed_bytes": 41845636
+    }
+  },
+  "schema": "neuro-co-models/v1",
+  "tag": "checkpoints-v0.2.0"
+}

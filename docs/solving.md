@@ -13,8 +13,9 @@ uv run --no-sync neuroco solve instance.vrp --method ortools --max-runtime 2 \
 uv run --no-sync neuroco results outputs/solve-instance --out results.csv
 ```
 
-When no method is specified, a checkpoint selects `neural`; otherwise the command
-uses `nearest_neighbour`. `--ckpt-path` is an alias for `--ckpt`. Optional classical
+Use `--model NAME` to select a [catalogue entry](models.md) instead of passing
+a checkpoint path. Both options select `neural` by default. Without either
+option the default is `nearest_neighbour`. `--ckpt-path` is an alias for `--ckpt`. Optional classical
 backends require the corresponding `neuro-co-problems` extras. The command prints
 JSON to stdout; `--out` also writes it atomically. `--out-dir` writes
 `solution.json` and `run.json` and requires an empty output directory.
@@ -62,8 +63,7 @@ A JSON file describes one routing instance. For example:
 ```
 
 NPZ accepts the same arrays for a single instance, with a scalar `problem` string
-or the `--problem` argument. Batched training datasets must be split into
-individual instances. TSPLIB `.tsp` and CVRPLIB `.vrp` input retain their declared
+or the `--problem` argument. Use [benchmark](benchmark.md) to process batched routing datasets directly. TSPLIB `.tsp` and CVRPLIB `.vrp` input retain their declared
 distance convention. Unsupported formats or ambiguous dimensions are rejected.
 For time windows, `time_windows` has shape `(nodes, 2)` and `service_time` has one
 entry per node. All time and distance units must be consistent.

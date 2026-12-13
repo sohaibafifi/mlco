@@ -1803,6 +1803,7 @@ dependencies = [
     { name = "neuro-co-core" },
     { name = "neuro-co-probe" },
     { name = "neuro-co-problems" },
+    { name = "psutil" },
     { name = "torch", version = "2.12.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'win32'" },
     { name = "torch", version = "2.12.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" }, marker = "sys_platform == 'win32'" },
 ]
@@ -1824,6 +1825,7 @@ requires-dist = [
     { name = "neuro-co-probe", editable = "packages/neuro-co-probe" },
     { name = "neuro-co-problems", editable = "packages/neuro-co-problems" },
     { name = "pandas", marker = "extra == 'report'", specifier = "~=2.2" },
+    { name = "psutil", specifier = ">=5.9" },
     { name = "pyarrow", marker = "extra == 'report'", specifier = ">=15" },
     { name = "pyyaml", marker = "extra == 'report'", specifier = ">=6.0" },
     { name = "rich", marker = "extra == 'report'", specifier = "~=13.7" },

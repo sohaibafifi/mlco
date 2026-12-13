@@ -21,6 +21,9 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - Training: training.md
+  - Checkpoint releases: checkpoints.md
+  - Model catalogue: models.md
+  - Benchmarks: benchmark.md
   - Solving instances: solving.md
   - Experiments: experiments.md
   - Energy accounting: aet.md

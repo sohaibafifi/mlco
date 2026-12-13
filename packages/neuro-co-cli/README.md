@@ -1,6 +1,6 @@
 # neuro-co-cli
 
-The `neuroco` command trains, evaluates, and explains core policies.
+The `neuroco` command trains, evaluates and explains core policies. It also solves supplied instances and compares methods on routing datasets.
 
 ```bash
 uv run --no-sync neuroco train --problem cvrp --algo pomo --size 20 \
@@ -22,3 +22,19 @@ See [training](../../docs/training.md) for backbones and JAX.
 solves supplied data and exports a common result with independent routing checks.
 Without a checkpoint, the default is the nearest-neighbour reference heuristic.
 See [solving instances](../../docs/solving.md) for formats, status, and solver options.
+
+## Pretrained policies and benchmarks
+
+```bash
+neuroco models list --solve-only
+neuroco models info cvrp50-aet
+neuroco models download cvrp50-aet
+neuroco solve case.json --model cvrp50-aet --out solution.json
+neuroco benchmark instances/ --methods neural,nearest_neighbour \
+  --model cvrp50-aet --out-dir outputs/benchmark
+```
+
+The example uses CVRP with capacity 40. Use `--ckpt PATH` for local weights.
+See the [model catalogue](../../docs/models.md) for aliases and cache settings,
+and [benchmarking](../../docs/benchmark.md) for best-known costs, paired
+comparisons, optional Parquet export and safe resumption.

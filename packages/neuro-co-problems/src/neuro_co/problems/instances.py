@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from dataclasses import dataclass, field, fields
@@ -135,36 +136,61 @@ class RoutingInstance:
             matrix = np.floor(matrix + 0.5)
         return matrix
 
+    def fingerprint(self) -> str:
+        """SHA-256 of the routing data and conventions, independent of file or name."""
+        fingerprint = hashlib.sha256()
+        fingerprint.update(
+            json.dumps(
+                {
+                    "problem": self.problem,
+                    "capacity": self.capacity,
+                    "distance_convention": self.distance_convention,
+                    "node_ids": self.node_ids,
+                },
+                sort_keys=True,
+            ).encode()
+        )
+        for key in ("coords", "demand", "time_windows", "service_time", "cost_matrix"):
+            value = getattr(self, key)
+            if value is not None:
+                fingerprint.update(key.encode())
+                fingerprint.update(str(value.shape).encode())
+                fingerprint.update(np.ascontiguousarray(value, dtype="<f8").tobytes())
+        return fingerprint.hexdigest()
 
-def _mapping_instance(data: dict[str, Any], path: Path, problem: str | None) -> RoutingInstance:
-    allowed = {item.name for item in fields(RoutingInstance)}
-    unknown = set(data) - allowed - {"schema"}
-    if unknown:
-        raise ValueError(f"Unknown routing instance fields: {', '.join(sorted(unknown))}")
-    if "schema" in data and data["schema"] != "neuro-co-instance/v1":
-        raise ValueError("Unsupported routing instance schema")
-    data = {key: value for key, value in data.items() if key != "schema"}
-    if problem is not None:
-        normalized = "cvrptw" if problem.lower() == "vrptw" else problem.lower()
-        declared = data.get("problem")
-        if (
-            declared is not None
-            and ("cvrptw" if str(declared).lower() == "vrptw" else str(declared).lower())
-            != normalized
-        ):
-            raise ValueError("Requested problem differs from the instance's declared problem")
-        data["problem"] = normalized
-    if "problem" not in data:
-        raise ValueError("Instance must declare problem, or supply problem explicitly")
-    data.setdefault("name", path.stem)
-    metadata = data.get("metadata", {})
-    if not isinstance(metadata, dict):
-        raise ValueError("metadata must be a mapping")
-    data["metadata"] = {**metadata, "source": str(path)}
-    try:
-        return RoutingInstance(**data)
-    except TypeError as exc:
-        raise ValueError(f"Missing or invalid routing instance fields: {exc}") from exc
+    @classmethod
+    def from_mapping(
+        cls, data: dict[str, Any], *, path: Path, problem: str | None = None
+    ) -> RoutingInstance:
+        """Validate one file record, preserving its source and checking the declared problem."""
+        allowed = {item.name for item in fields(cls)}
+        unknown = set(data) - allowed - {"schema"}
+        if unknown:
+            raise ValueError(f"Unknown routing instance fields: {', '.join(sorted(unknown))}")
+        if "schema" in data and data["schema"] != "neuro-co-instance/v1":
+            raise ValueError("Unsupported routing instance schema")
+        data = {key: value for key, value in data.items() if key != "schema"}
+        if problem is not None:
+            normalized = "cvrptw" if problem.lower() == "vrptw" else problem.lower()
+            declared = data.get("problem")
+            if (
+                declared is not None
+                and ("cvrptw" if str(declared).lower() == "vrptw" else str(declared).lower())
+                != normalized
+            ):
+                raise ValueError("Requested problem differs from the instance's declared problem")
+            data["problem"] = normalized
+        if "problem" not in data:
+            raise ValueError("Instance must declare problem, or supply problem explicitly")
+        data.setdefault("name", path.stem)
+        metadata = data.get("metadata", {})
+        if not isinstance(metadata, dict):
+            raise ValueError("metadata must be a mapping")
+        data["metadata"] = {**metadata, "source": str(path)}
+        try:
+            return cls(**data)
+        except TypeError as exc:
+            raise ValueError(f"Missing or invalid routing instance fields: {exc}") from exc
 
 
 def load_instance(path: str | Path, *, problem: str | None = None) -> RoutingInstance:
@@ -193,7 +219,7 @@ def load_instance(path: str | Path, *, problem: str | None = None) -> RoutingIns
                 data[key] = data[key].item()
     else:
         raise ValueError("Supported instance extensions are .json, .npz, .tsp, and .vrp")
-    return _mapping_instance(data, path, problem)
+    return RoutingInstance.from_mapping(data, path=path, problem=problem)
 
 
 def _load_tsplib(path: Path) -> RoutingInstance:
