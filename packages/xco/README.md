@@ -18,6 +18,12 @@ For imitation learning and fitting tree splits, use
 `python -m pip install './packages/xco[train]'`. This adds scikit-learn.
 Linear policy optimization and inference need only the base installation.
 
+## Paper experiments
+
+From the repository root, `bash packages/xco/paper/run.sh smoke` trains and
+checks TSP, CVRP and VRPTW on CPU. The [study protocol](paper/README.md)
+documents the ten-seed run, literature downloads, matched ablations and reports.
+
 ## CVRP50: one construction from an empty depot
 
 The `cvrp_empty` rule chooses the first customer. At each subsequent step it
