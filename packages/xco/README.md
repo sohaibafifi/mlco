@@ -23,6 +23,9 @@ Paired DFO and inference work with the base installation. For CMA-ES, install
 From the repository root, `bash packages/xco/paper/run.sh smoke` trains and
 checks TSP, CVRP and VRPTW on CPU. The [study protocol](paper/README.md)
 documents the ten-seed run, literature downloads, matched ablations and reports.
+See the [implementation matrix and measured results](paper/STATUS.md) for what
+has actually been evaluated. The paper returns the state after the last insertion,
+without post-search or fleet repair.
 
 ## CVRP50: one construction from an empty depot
 
@@ -177,6 +180,20 @@ the positive and negative term counts in a minimal sufficient explanation and
 its kind (`msx`, `dominance`, `tie` or `single`). For the signed values, call
 `rule.contributions(X)` with columns in `rule.names` order. The last column
 is the intercept. Terms sum to the logit, even for probability-scored rules.
+
+## Measure interpretability
+
+```bash
+rule=packages/xco/examples/vrptw50-39-dfo-seed6.json
+xco interpret --rule "$rule"                           # model structure
+xco interpret packages/xco/examples/vrptw50.json --rule "$rule"  # decisions too
+```
+
+In Python, `xco.model_complexity(rule)` accepts a fitted scorer or a JSON path.
+`profile = xco.interpret(case, rule)` returns the original solution, structural
+metrics, and counts of supporting and opposing terms by concept. Use
+`profile.summary()` for the combined measures. [Metric definitions](paper/README.md#interpretability)
+explain the denominators and how the runner handles ties and intercepts.
 
 ## Constructions
 

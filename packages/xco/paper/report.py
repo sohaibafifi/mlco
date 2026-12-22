@@ -122,18 +122,12 @@ def _estimates(rows: list[dict], metrics: tuple[str, ...]) -> list[dict]:
     return results
 
 
-def report(root: Path, jobs: list[Job], cases: list[Case]) -> None:
-    if len({(c.panel, c.name) for c in cases}) != len(cases):
-        raise ValueError("Duplicate case IDs")
-    windows = isinstance(cases[0].instance, TimeWindowInstance)
-    by_job = defaultdict(dict)
-    detail = []
-    per_seed = []
-    for job in jobs:
-        stamp = check_model(job, root / "rules")
-        path = root / "predictions" / (job.name + ".jsonl")
-        rows = path.read_text().splitlines()
-        for line, case in zip(rows, cases, strict=True):
+def predictions(root: Path, job: Job, cases: list[Case]):
+    """Verify the checkpoint, case order, solution and objective for each record."""
+    stamp = check_model(job, root / "rules")
+    path = root / "predictions" / (job.name + ".jsonl")
+    with path.open() as stream:
+        for line, case in zip(stream, cases, strict=True):
             record = json.loads(line)
             if (record["panel"], record["name"], record["rule"], record["job"]) != (
                 case.panel,
@@ -142,7 +136,18 @@ def report(root: Path, jobs: list[Job], cases: list[Case]) -> None:
                 job.name,
             ):
                 raise ValueError(f"Wrong case or checkpoint in {path} at {case.name}")
-            row = score(case, record)
+            yield case, record["routes"], score(case, record)
+
+
+def report(root: Path, jobs: list[Job], cases: list[Case]) -> None:
+    if len({(c.panel, c.name) for c in cases}) != len(cases):
+        raise ValueError("Duplicate case IDs")
+    windows = isinstance(cases[0].instance, TimeWindowInstance)
+    by_job = defaultdict(dict)
+    detail = []
+    per_seed = []
+    for job in jobs:
+        for case, _, row in predictions(root, job, cases):
             by_job[case.panel].setdefault((job.method, job.seed), []).append(row)
             detail.append(dict(panel=case.panel, method=job.method, seed=job.seed, **row))
     contrasts = []

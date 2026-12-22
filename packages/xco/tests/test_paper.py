@@ -178,3 +178,38 @@ def test_match_optimizer_evaluation_budgets(smoke):
             assert left.parameters == dict(
                 right.parameters, optimizer="paired-dfo", batch=left.parameters["batch"]
             )
+
+
+def test_interpret_reports_both_rules_and_rejects_even_cost_preserving_changes(
+    tmp_path, monkeypatch
+):
+    args = ["smoke", "--problems", "tsp", "--synthetic-only", "--out", str(tmp_path)]
+    main(args)
+    root = tmp_path / "tsp"
+    plan = json.loads((root / "manifest.json").read_text())["plan"]
+    assert plan["inference_starts"] == 1 and not plan["post_search"]
+    with (root / "interpretability_by_seed.csv").open() as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 4 and {r["method"] for r in rows} == {"full", "no_regret"}
+    assert {int(r["decisions"]) for r in rows} == {36, 96}
+    assert "MSX concepts" in (root / "interpretability.md").read_text()
+    with (root / "concept_usage.csv").open() as f:
+        usage = list(csv.DictReader(f))
+    assert len(usage) == 2 * (12 + 11)
+    for r in rows:
+        terms = sum(
+            int(c["supporting"]) + int(c["opposing"])
+            for c in usage
+            if (c["panel"], c["method"]) == (r["panel"], r["method"])
+        )
+        assert terms == pytest.approx(int(r["msx"]) * float(r["mean_msx_concepts"]))
+    stage = [*args, "--stage", "interpret"]
+    with monkeypatch.context() as m:
+        m.setattr(xco, "interpret", lambda *_: pytest.fail("unchanged predictions are cached"))
+        main(stage)
+    path = root / "predictions/full-6.jsonl"
+    records = list(map(json.loads, path.read_text().splitlines()))
+    records[0]["routes"][0].reverse()
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+    with pytest.raises(SystemExit):
+        main(stage)

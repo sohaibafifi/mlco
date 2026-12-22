@@ -2,6 +2,13 @@
 
 from .core import Problem, dataset, msx, rollout, top1
 from .insertion import train_insertion
+from .interpretability import (
+    Complexity,
+    DecisionCounts,
+    Interpretation,
+    interpret,
+    model_complexity,
+)
 from .models import Linear, ModelTree, Scorer
 from .policy import XCOPolicy
 from .routing import (
@@ -27,6 +34,9 @@ __all__ = [
     "CVRPEmpty",
     "CVRPMerge",
     "CVRPTWEmpty",
+    "Complexity",
+    "DecisionCounts",
+    "Interpretation",
     "Linear",
     "ModelTree",
     "Problem",
@@ -36,9 +46,11 @@ __all__ = [
     "TSPInsertion",
     "XCOPolicy",
     "dataset",
+    "interpret",
     "load_instance",
     "load_rule",
     "make_instance",
+    "model_complexity",
     "msx",
     "rollout",
     "routing_policy",

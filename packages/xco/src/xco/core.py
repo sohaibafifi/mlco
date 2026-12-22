@@ -147,27 +147,34 @@ def msx_profile(
     state=None,
     *,
     raw: Score | None = None,
+    observe: Callable[[np.ndarray, list[int], list[int]], None] | None = None,
 ):
     """Explain a greedy rollout against each runner-up.
 
     Return the solution and (positive count, negative count, kind) per decision.
     Pass the raw scorer to detect probability saturation before tie-breaking.
+    An observer receives the winning concept row and both sets of term indices.
     """
     records = []
 
     def record(X: np.ndarray, scores: np.ndarray) -> None:
-        if len(X) == 1:
-            records.append((0, 0, "single"))
-            return
-        first, second = np.argsort(-scores, kind="stable")[:2]
-        pair = X[[first, second]]
-        parts = contributions(pair)
-        values = raw(pair) if raw is not None else scores[[first, second]]
-        if tied(parts) or values[0] == values[1]:
-            records.append((0, 0, "tie"))
-        else:
-            plus, minus = msx(parts[0] - parts[1])
-            records.append((len(plus), len(minus), "msx" if plus else "dominance"))
+        plus: list[int] = []
+        minus: list[int] = []
+        first = 0
+        kind = "single"
+        if len(X) > 1:
+            first, second = np.argsort(-scores, kind="stable")[:2]
+            pair = X[[first, second]]
+            parts = contributions(pair)
+            values = raw(pair) if raw is not None else scores[[first, second]]
+            if tied(parts) or values[0] == values[1]:
+                kind = "tie"
+            else:
+                plus, minus = msx(parts[0] - parts[1])
+                kind = "msx" if plus else "dominance"
+        records.append((len(plus), len(minus), kind))
+        if observe is not None:
+            observe(X[first], plus, minus)
 
     solution = rollout(problem, inst, score, state, observe=record)
     return solution, records

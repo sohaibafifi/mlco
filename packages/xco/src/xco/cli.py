@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import fmean
 
 from .insertion import train_insertion
+from .interpretability import interpret, model_complexity
 from .optim import OPTIMIZERS
 from .routing import CONSTRUCTIONS
 from .rule import load_rule, save_rule
@@ -57,7 +58,9 @@ def main(argv: list[str] | None = None) -> None:
         "--steps", type=int, help="Default: 600 paired DFO steps or 150 CMA-ES generations."
     )
     tw.add_argument(
-        "--adaptive", action="store_true", help="Attempt up to eight additional splits."
+        "--adaptive",
+        action="store_true",
+        help="Fit up to eight extra tree splits during training only.",
     )
     tw.add_argument(
         "--cold-start",
@@ -71,6 +74,11 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("instance", type=Path)
     run.add_argument("--rule", type=Path, required=True)
     run.add_argument("--explain", action="store_true")
+    explain = commands.add_parser(
+        "interpret", help="Measure sparsity, tree depth and explanation size."
+    )
+    explain.add_argument("instance", nargs="?", type=Path, help="Omit for structural metrics only.")
+    explain.add_argument("--rule", type=Path, required=True)
     bench = commands.add_parser("benchmark", help="Score one rule across JSON instances.")
     bench.add_argument("instances", type=Path, nargs="+")
     bench.add_argument("--rule", type=Path, required=True)
@@ -121,7 +129,13 @@ def main(argv: list[str] | None = None) -> None:
             print(model.describe())
             return
         rule = load_rule(args.rule)
-        if args.command == "solve":
+        if args.command == "interpret":
+            if args.instance is None:
+                result = asdict(model_complexity(rule))
+            else:
+                profile = interpret(args.instance, rule)
+                result = dict(summary=profile.summary(), counts=asdict(profile.counts))
+        elif args.command == "solve":
             result = asdict(solve(args.instance, rule, explain=args.explain))
         else:
             rows = [

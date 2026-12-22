@@ -46,6 +46,7 @@ def initialize(
         objective="fleet_then_distance" if problem == "vrptw" else "distance",
         training_starts=1,
         inference_starts=1,
+        post_search=False,
         jobs=[asdict(job) for job in jobs],
         sources={str(path.relative_to(ROOT)): study.digest(path) for path in sorted(sources)},
         environment={p: version(p) for p in dependencies},
@@ -93,6 +94,10 @@ def run(args: argparse.Namespace) -> None:
             from .report import report
 
             report(root, jobs, cases)
+        if args.stage in ("interpret", "all"):
+            from .interpret import interpret_study
+
+            interpret_study(root, jobs, cases)
         print("  Output:", root, flush=True)
 
 
@@ -107,7 +112,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--optimizer", choices=OPTIMIZERS, default="paired-dfo")
     parser.add_argument(
-        "--stage", choices=("fetch", "train", "infer", "report", "all"), default="all"
+        "--stage", choices=("fetch", "train", "infer", "report", "interpret", "all"), default="all"
     )
     parser.add_argument(
         "--problems", nargs="+", choices=list(panels.PANELS), default=list(panels.PANELS)

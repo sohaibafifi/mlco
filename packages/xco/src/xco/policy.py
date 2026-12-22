@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .core import Problem, lexicographic, msx_profile, multistart
+from .core import Problem, lexicographic, msx_profile, multistart, rollout
 from .models import Scorer
 
 
@@ -25,10 +25,12 @@ class XCOPolicy:
         return self.model.score(X[:, self.columns])
 
     def solve(self, inst, *, starts: int | None = 1):
-        """Return the best state over a prefix of starts, or all starts for None."""
+        """Construct once by default. Extra starts require an explicit low-level request."""
+        if starts == 1:
+            return rollout(self.problem, inst, self.score)
         return multistart(self.problem, inst, self.score, starts)
 
-    def explain(self, inst, *, state=None):
+    def explain(self, inst, *, state=None, observe=None):
         """Return the greedy state and minimal sufficient explanation sizes per step."""
         return msx_profile(
             self.problem,
@@ -37,4 +39,5 @@ class XCOPolicy:
             lambda X: self.model.contributions(X[:, self.columns]),
             state,
             raw=self.raw,
+            observe=observe,
         )

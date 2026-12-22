@@ -1,5 +1,7 @@
 # XCO insertion experiments
 
+[Implementation matrix, measured results and outstanding experiments](STATUS.md)
+
 Run from the root of a Git checkout with Bash, [uv](https://docs.astral.sh/uv/)
 and a C++17 compiler. The launcher creates `outputs/xco-paper/venv` with Python
 3.12 and the workspace lockfile, then builds `packages/xco/native` for CVRP
@@ -33,6 +35,7 @@ bash "$run" paper --stage fetch
 bash "$run" paper --out "$out" --stage train
 bash "$run" paper --out "$out" --stage infer --offline
 bash "$run" paper --out "$out" --stage report --offline
+bash "$run" paper --out "$out" --stage interpret --offline
 ```
 
 Pass `--optimizer paired-dfo` or `--optimizer cma-es` consistently at each
@@ -170,3 +173,40 @@ Intervals are descriptive 95% Student-t intervals across training seeds on
 the fixed panel. They do not measure uncertainty over new instances or adjust
 for multiple comparisons. Missing seed statistics suppress the aggregate;
 `available` and `runs` show why. Deterministic heuristics have no seed interval.
+
+## Interpretability
+
+`--stage all` includes interpretation. `--stage interpret` reads an existing run
+with the same protocol and source hashes. It profiles learned rules only, after
+timed inference. A replay must return the exact saved routes, even when two
+routes cost the same. A mismatch stops the report. Replay never replaces a
+solution, searches for another route or changes the performance measurements.
+`profiles/` caches the counts for each rule against the predictions checksum.
+
+* `interpretability.md` displays the full and ablated rules side by side by
+  panel. `interpretability_cases.csv` includes the validity flag for each case.
+  All constructed routes contribute to interpretability, including fleet violations.
+* `interpretability_by_seed.csv` pools counts within each panel and seed.
+  `interpretability.csv` gives each seed equal weight and uses the same interval
+  calculation and missing-value policy as the performance report.
+* `concept_usage.csv` counts appearances on each side of the explanation for
+  every named concept, including unused ones. `appearance_pct` divides the sum
+  of the two counts by the number of trade-offs. Several concepts can appear in
+  one explanation, so concept percentages need not sum to 100.
+
+The comparison is local to the winner and runner-up. For a strict trade-off,
+`msx` selects the fewest positive logit contributions needed to outweigh all
+negative contributions, then the negative terms that make the last positive
+term necessary. `mean_msx_size` counts both sides including any intercept
+contribution. `mean_msx_concepts` omits the intercept. Branch tests are counted
+separately. Forced moves (`single`), numerical ties (`tie`) and decisions with no
+opposing terms (`dominance`) count toward total decisions and coverage but do
+not enter either mean. Without a trade-off, the size is undefined, not zero.
+
+A concept is **unused** if no split tests it and its slope equals zero in every
+leaf. `concept_sparsity_pct` measures that fraction of the rule vocabulary.
+`slope_sparsity_pct` counts exact zero slopes across all leaf–concept pairs,
+excluding intercepts. Small nonzero coefficients count as active. Depth counts
+split tests, with zero for a linear rule. `mean_leaf_depth` weights leaves equally;
+`mean_winner_depth` weights them by how often a winning move reached them.
+These are properties of the model and its decisions, not a human comprehension test.

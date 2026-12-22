@@ -95,5 +95,9 @@ def solve(
         state, profile = policy.explain(instance)
     else:
         state = policy.solve(instance)
+    return _solution(instance, state, profile)
+
+
+def _solution(instance: Instance, state, profile) -> Solution:
     routes = [state[1:]] if isinstance(instance, TSPInstance) else list(state)
     return Solution(routes, validate_routes(instance, routes), profile)
