@@ -16,12 +16,12 @@ from xco import (
     save_rule,
     solve,
     top1,
-    trpo,
+    train,
     validate_routes,
 )
 
 
-def test_imitation_and_trpo(tmp_path):
+def test_imitation_and_greedy_fitting(tmp_path):
     pytest.importorskip("sklearn")
     problem = TSPInsertion(8)
     rng = np.random.default_rng(0)
@@ -38,9 +38,17 @@ def test_imitation_and_trpo(tmp_path):
     np.testing.assert_array_equal(policy.raw(X), model.score(Z))
     assert 0.0 <= top1(policy.score, X, y, groups) <= 1.0
 
-    tree = ModelTree(names, min_leaf=30).fit(Z, y)
-    fitted = trpo.fit([problem], names, idx, Z.mean(0), Z.std(0), 2000, tree, iters=2, instances=2)
-    assert len(tree.leaves) > 1
+    fitted = train(
+        "tsp",
+        kind="mtree_linear",
+        size=8,
+        concepts=[*names, "progress"],
+        seed=2000,
+        instances=2,
+        iters=2,
+        batch=2,
+    )
+    assert isinstance(fitted, ModelTree) and len(fitted.leaves) == 2
     trained = XCOPolicy(problem, fitted)
     test = problem.sample(rng)
     path = tmp_path / "rule.json"
@@ -79,7 +87,9 @@ def test_validated_cpu_solve(tmp_path, construction, concept):
     )
     path = tmp_path / "rule.json"
     save_rule(
-        path, construction, trpo.linear([concept], [1 if concept == "saving" else -1], 0, [0], [1])
+        path,
+        construction,
+        Linear.from_weights([concept], [1 if concept == "saving" else -1], 0, [0], [1]),
     )
     result = solve(instance, path, explain=True)
     assert result.objective == validate_routes(instance, result.routes)
@@ -91,7 +101,7 @@ def test_validated_cpu_solve(tmp_path, construction, concept):
 def test_wrong_rule_or_infeasible_demand(tmp_path):
     data = {"problem": "cvrp", "coords": [[0, 0], [1, 1]], "capacity": 1, "demand": [0, 1]}
     path = tmp_path / "rule.json"
-    model = trpo.linear(["delta"], [-1], 0, [0], [1])
+    model = Linear.from_weights(["delta"], [-1], 0, [0], [1])
     save_rule(path, "tsp", model)
     with pytest.raises(ValueError, match="does not match"):
         solve(data, path)

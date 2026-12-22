@@ -13,7 +13,15 @@ EXAMPLES = Path(__file__).parents[1] / "examples"
 
 
 @pytest.mark.parametrize(
-    "bad", [{"width": 19}, {"batch": 0}, {"updates": 13}, {"seed": -1}, {"workers": 129}]
+    "bad",
+    [
+        {"width": 19},
+        {"batch": 0},
+        {"updates": 13},
+        {"seed": -1},
+        {"workers": 129},
+        {"optimizer": "invalid"},
+    ],
 )
 def test_invalid_training_parameters(bad):
     with pytest.raises(ValueError):
@@ -62,7 +70,10 @@ def test_native_matches_greedy_and_validates_tree_indices(width):
         native.evaluate(distances, demand, 40, trees, 1)
 
 
-def test_native_training_cli_round_trip(monkeypatch, tmp_path):
+@pytest.mark.parametrize("optimizer", ["paired-dfo", "cma-es"])
+def test_native_training_cli_round_trip(monkeypatch, tmp_path, optimizer):
+    if optimizer == "cma-es":
+        pytest.importorskip("cma")
     pytest.importorskip("_xco_native")
     # Keep every learning phase, but reduce split discovery and update budgets for CI.
     monkeypatch.setattr(insertion, "_SPLIT_SAMPLES", 2)
@@ -71,6 +82,8 @@ def test_native_training_cli_round_trip(monkeypatch, tmp_path):
     main(
         [
             "train-insertion",
+            "--optimizer",
+            optimizer,
             "--width",
             "21",
             "--updates",
@@ -87,6 +100,8 @@ def test_native_training_cli_round_trip(monkeypatch, tmp_path):
     )
     rule = load_rule(exported)
     assert rule.construction == "cvrp_empty" and len(rule.leaves) == 7
-    repeated = train_insertion(width=21, seed=6, updates=14, batch=2, workers=1)
+    repeated = train_insertion(
+        width=21, seed=6, updates=14, batch=2, workers=1, optimizer=optimizer
+    )
     np.testing.assert_array_equal(insertion._pack(rule), insertion._pack(repeated))
     assert solve(EXAMPLES / "cvrp50.json", rule).objective > 0

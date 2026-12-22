@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import fmean
 
 from .insertion import train_insertion
+from .optim import OPTIMIZERS
 from .routing import CONSTRUCTIONS
 from .rule import load_rule, save_rule
 from .solve import solve
@@ -24,9 +25,12 @@ def main(argv: list[str] | None = None) -> None:
     )
     fit.add_argument("--kind", choices=("linear", "mtree_linear"), default="linear")
     fit.add_argument("--size", type=int, default=10)
-    fit.add_argument("--instances", type=int, default=32, help="Number of reference solutions.")
+    fit.add_argument(
+        "--instances", type=int, default=32, help="Synthetic cases for concept scaling."
+    )
     fit.add_argument("--concepts", nargs="+", help="Ordered subset of named concepts.")
-    fit.add_argument("--iters", type=int, default=2, help="TRPO updates; 0 for imitation only.")
+    fit.add_argument("--iters", type=int, default=2, help="Paired updates or CMA-ES generations.")
+    fit.add_argument("--batch", type=int, default=8, help="Pairs or shared cases per update.")
     fit.add_argument("--seed", type=int, default=0)
     fit.add_argument("--out", type=Path, required=True)
     insert = commands.add_parser(
@@ -39,9 +43,11 @@ def main(argv: list[str] | None = None) -> None:
     insert.add_argument(
         "--updates", type=int, default=4000, help="Total updates across both phases."
     )
-    insert.add_argument("--batch", type=int, default=64, help="Fresh paired cases per update.")
+    insert.add_argument("--batch", type=int, default=64, help="Pairs or shared cases per update.")
     insert.add_argument("--workers", type=int, default=5, help="CPU threads for batch evaluation.")
     insert.add_argument("--out", type=Path, required=True)
+    for trainer in (fit, insert):
+        trainer.add_argument("--optimizer", choices=OPTIMIZERS, default="paired-dfo")
     run = commands.add_parser("solve", help="Construct and validate one solution.")
     run.add_argument("instance", type=Path)
     run.add_argument("--rule", type=Path, required=True)
@@ -58,6 +64,7 @@ def main(argv: list[str] | None = None) -> None:
                 updates=args.updates,
                 batch=args.batch,
                 workers=args.workers,
+                optimizer=args.optimizer,
             )
             args.out.parent.mkdir(parents=True, exist_ok=True)
             save_rule(args.out, rule.construction, rule)
@@ -71,6 +78,8 @@ def main(argv: list[str] | None = None) -> None:
                 instances=args.instances,
                 concepts=args.concepts,
                 iters=args.iters,
+                optimizer=args.optimizer,
+                batch=args.batch,
                 seed=args.seed,
             )
             args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -87,9 +96,5 @@ def main(argv: list[str] | None = None) -> None:
             ]
             result = {"cases": rows, "mean_objective": fmean(row["objective"] for row in rows)}
         print(json.dumps(result, indent=2, allow_nan=False))
-    except ModuleNotFoundError as error:
-        if error.name != "sklearn":
-            raise
-        parser.error("Install xco[train] to fit imitation models and trees")
     except (ImportError, OSError, ValueError) as error:
         parser.error(str(error))

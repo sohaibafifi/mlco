@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from xco import Linear, ModelTree, trpo
+from xco import Linear, ModelTree
 
 
 def test_linear_and_tree_match_sklearn_decisions() -> None:
@@ -47,57 +47,5 @@ def test_model_tree_bias_accounts_for_pure_leaves() -> None:
 
 
 def test_linear_policy_keeps_raw_logits_even_at_saturation():
-    policy = trpo.linear(["distance"], [50.0], 0.0, [0.0], [1.0])
+    policy = Linear.from_weights(["distance"], [50.0], 0.0, [0.0], [1.0])
     np.testing.assert_array_equal(policy.score(np.array([[1.0], [2.0]])), [50.0, 100.0])
-
-
-def test_trpo_step_bounds_kl_with_padding() -> None:
-    # First decision has two actions. The second has a single valid action.
-    Z = np.array([[[1.0], [-1.0]], [[0.0], [0.0]]])
-    valid = np.array([[True, True], [True, False]])
-    delta = 0.01
-    weights = trpo.step(np.zeros(1), Z, valid, np.array([0, 0]), np.ones(2), delta)
-    assert weights[0] > 0
-    # KL(uniform || softmax([w, -w])) = log(cosh(w)). Second decision has KL zero.
-    assert 0 < np.log(np.cosh(weights[0])) / 2 <= delta
-
-
-class _Choice:
-    """One decision with costs given by the second concept."""
-
-    n = 8
-
-    def sample(self, rng):
-        return np.array([[0.0, 1.0], [0.0, 3.0]])
-
-    def starts(self, inst):
-        return [None]
-
-    def actions(self, inst, state):
-        return np.arange(2 if state is None else 0)
-
-    def concepts(self, inst, state, actions):
-        return inst[actions]
-
-    def step(self, inst, state, action):
-        return action
-
-    def cost(self, inst, state):
-        return inst[state, 1]
-
-
-@pytest.mark.parametrize("use_tree", [False, True])
-def test_trpo_fits_selected_columns_and_preserves_splits(use_tree) -> None:
-    X = np.array([[1.0], [3.0]])
-    if use_tree:
-        pytest.importorskip("sklearn")
-    tree = ModelTree(["cost"], min_leaf=1).fit(X, np.array([1, 0])) if use_tree else None
-    splits = tree.root if tree else None
-    model = trpo.fit([_Choice()], ["cost"], [1], [2], [1], seed=2, tree=tree, iters=2)
-    if tree:
-        assert model is tree and tree.root is splits
-        assert len(tree.leaves) == 2
-    else:
-        assert isinstance(model, Linear)
-    assert model.score(X)[0] > model.score(X)[1]
-    np.testing.assert_allclose(model.contributions(X).sum(1), model.score(X))

@@ -142,6 +142,10 @@ def test_end_to_end_and_changed_inputs(tmp_path, monkeypatch):
     main(args)
     with pytest.raises(SystemExit):
         main(["paper", *args[1:], "--stage", "train"])
+    with pytest.raises(SystemExit):
+        main([*args, "--optimizer", "cma-es"])
+    plan = json.loads((root / "manifest.json").read_text())["plan"]
+    assert plan["training_starts"] == 1 and plan["optimizer"] == "paired-dfo"
     prediction = root / "predictions/full-6.jsonl"
     records = [json.loads(line) for line in prediction.read_text().splitlines()]
     records[0]["distance"] += 1
@@ -152,3 +156,16 @@ def test_end_to_end_and_changed_inputs(tmp_path, monkeypatch):
     rule.write_text("{}")
     with pytest.raises(SystemExit):
         main([*args, "--stage", "train"])
+
+
+@pytest.mark.parametrize("smoke", [False, True])
+def test_match_optimizer_evaluation_budgets(smoke):
+    for problem in panels.PANELS:
+        paired = study.jobs(problem, smoke, 5, "paired-dfo")[2:]
+        cma = study.jobs(problem, smoke, 5, "cma-es")[2:]
+        for left, right in zip(paired, cma, strict=True):
+            assert left.name == right.name
+            assert left.parameters["batch"] * 2 == right.parameters["batch"] * 16
+            assert left.parameters == dict(
+                right.parameters, optimizer="paired-dfo", batch=left.parameters["batch"]
+            )

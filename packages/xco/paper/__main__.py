@@ -10,6 +10,8 @@ from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
 
+from xco.optim import OPTIMIZERS, POPULATION
+
 from . import panels, study
 
 HERE = Path(__file__).resolve().parent
@@ -28,16 +30,23 @@ def initialize(
     sources.extend(
         p for p in (package / "native").iterdir() if p.suffix in {".cpp", ".hpp", ".txt", ".toml"}
     )
+    optimizer = next(job.parameters["optimizer"] for job in jobs if job.seed is not None)
+    dependencies = ["xco", "numpy", "scipy"]
+    if optimizer == "cma-es":
+        dependencies.append("cma")
     plan = dict(
         problem=problem,
         profile="smoke" if smoke else "paper",
         literature=external,
         synthetic_per_size=2 if smoke else 128,
-        training_starts="one" if problem == "cvrp" else "TRPO trajectories over available starts",
+        optimizer=optimizer,
+        population=POPULATION if optimizer == "cma-es" else None,
+        objective="fleet_then_distance" if problem == "vrptw" else "distance",
+        training_starts=1,
         inference_starts=1,
         jobs=[asdict(job) for job in jobs],
         sources={str(path.relative_to(ROOT)): study.digest(path) for path in sorted(sources)},
-        environment={p: version(p) for p in ["xco", "numpy", "scipy"]},
+        environment={p: version(p) for p in dependencies},
         python=platform.python_version(),
         platform=platform.platform(),
     )
@@ -69,8 +78,8 @@ def run(args: argparse.Namespace) -> None:
             if args.stage == "fetch":
                 continue
             cases += panels.synthetic(problem, 2 if smoke else 128)
-        jobs = study.jobs(problem, smoke, args.workers)
-        root = (args.out or DEFAULT / args.profile) / problem
+        jobs = study.jobs(problem, smoke, args.workers, args.optimizer)
+        root = (args.out or DEFAULT / args.optimizer / args.profile) / problem
         initialize(root, problem, smoke, not args.synthetic_only, jobs)
         if args.stage in ("train", "all"):
             for job in jobs:
@@ -88,6 +97,7 @@ def run(args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", choices=("smoke", "paper"))
+    parser.add_argument("--optimizer", choices=OPTIMIZERS, default="paired-dfo")
     parser.add_argument(
         "--stage", choices=("fetch", "train", "infer", "report", "all"), default="all"
     )
@@ -98,7 +108,9 @@ def main(argv: list[str] | None = None) -> None:
         "--workers", type=int, default=5, help="CPU threads for the CVRP training kernel."
     )
     parser.add_argument(
-        "--out", type=Path, help="Experiment directory; default outputs/xco-paper/PROFILE."
+        "--out",
+        type=Path,
+        help="Experiment directory; default outputs/xco-paper/OPTIMIZER/PROFILE.",
     )
     parser.add_argument("--cache", type=Path, default=DEFAULT / "data")
     parser.add_argument(

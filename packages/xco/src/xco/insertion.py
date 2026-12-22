@@ -13,6 +13,7 @@ import numpy as np
 
 from .core import rollout
 from .models import Leaf, Split
+from .optim import OPTIMIZERS, cma_mean, normalized_gap
 from .policy import XCOPolicy
 from .routing import CVRPEmpty, CVRPInstance
 from .rule import Rule
@@ -93,27 +94,34 @@ class _Kernel:
             ) from error
         self.workers = workers
 
-    def paired(self, key: list[int], trees: np.ndarray) -> np.ndarray:
-        """Both perturbations see the same fresh case. Return positive for a plus win."""
-        n = trees.shape[1]
+    def costs(self, key: list[int], trees: np.ndarray, n: int) -> np.ndarray:
+        """3-D trees cross a shared batch; 4-D trees specify a rule per case."""
         rng = np.random.default_rng(key)
         xy = rng.random((n, 51, 2))
         demand = rng.integers(1, 10, (n, 51)).astype(float)
         demand[:, 0] = 0
         distance = np.linalg.norm(xy[:, :, None, :] - xy[:, None, :, :], axis=-1)
-        (plus, minus), _ = self.evaluate(distance, demand, 40, trees, self.workers)
-        gap = minus - plus
-        norm = np.linalg.norm(gap)
-        return gap / norm if norm else np.zeros_like(gap)
+        costs, _ = self.evaluate(distance, demand, 40, trees, self.workers)
+        return costs
+
+    def paired(self, key: list[int], trees: np.ndarray) -> np.ndarray:
+        """Both perturbations see the same fresh case. Return positive for a plus win."""
+        plus, minus = self.costs(key, trees, trees.shape[1])
+        return normalized_gap(minus - plus)
 
 
-def _warm_start(kernel: _Kernel, seed: int, steps: int, batch: int) -> np.ndarray:
-    """Learn separate scores for insertion (left) and opening (right)."""
+def _initial() -> np.ndarray:
+    """Initial scores for insertion (left) and opening (right)."""
     # Row zero tests new_route. A leaf row is [-1, slopes..., intercept].
     rows = np.zeros((3, len(_BASE) + 2))
     rows[0, :4] = [_BASE.index("new_route"), 0.5, 1, 2]
     rows[1, :3] = [-1, -2, 3]  # 3 * depot_dist - 2 * delta
     rows[2, :3] = [-1, 0, 1]  # depot_dist
+    return rows
+
+
+def _warm_start(kernel: _Kernel, seed: int, steps: int, batch: int) -> np.ndarray:
+    rows = _initial()
     scale = np.zeros_like(rows)
     scale[1:, 1:] = _scales(_BASE)
     average = rows.copy()
@@ -279,11 +287,15 @@ class _ResidualLayout:
         return trees
 
 
+def _schedule(cuts: list[_Cut], steps: int) -> dict[int, _Cut]:
+    return {1 + 3 * i * steps // 20: cut for i, cut in enumerate(cuts)}
+
+
 def _specialize(
     kernel: _Kernel, parent: Rule, cuts: list[_Cut], seed: int, steps: int, batch: int
 ) -> Rule:
     """Learn two common updates and regularized per-leaf deviations."""
-    schedule = {1 + 3 * i * steps // 20: cut for i, cut in enumerate(cuts)}
+    schedule = _schedule(cuts, steps)
     model = parent
     # The first two rows are shared by all insertions and all openings, respectively.
     params = np.zeros((4, len(model.names) + 1))
@@ -317,18 +329,89 @@ def _specialize(
     return model
 
 
+def _cma_stage(
+    kernel: _Kernel,
+    rows: np.ndarray,
+    names: list[str],
+    key: list[int],
+    start: int,
+    stop: int,
+    batch: int,
+    sigma: float,
+) -> np.ndarray:
+    """Optimize active coefficients of one fixed topology on shared CVRP50 batches."""
+    leaves = np.flatnonzero(rows[:, 0] == -1)
+    base = rows[leaves, 1:]
+    groups = _groups(rows)
+    scale = _scales(names)[groups]
+    leaf, column = np.nonzero(scale)
+    # Match the shared/local covariance of the residual perturbations without
+    # evolving redundant coordinates or the frozen opening features.
+    group = groups[leaf]
+    common = (group[:, None] == group) & (column[:, None] == column)
+    factor = np.linalg.cholesky((1 - 0.45**2) * common + 0.45**2 * np.eye(len(leaf)))
+
+    def decode(points: np.ndarray) -> np.ndarray:
+        values = np.broadcast_to(base, (len(points), *base.shape)).copy()
+        values[:, leaf, column] += (points @ factor.T) * scale[leaf, column]
+        return values
+
+    def losses(step: int, points: np.ndarray) -> np.ndarray:
+        trees = np.broadcast_to(rows, (len(points), *rows.shape)).copy()
+        trees[:, leaves, 1:] = decode(points)
+        return kernel.costs([*key, start + step - 1], trees, batch).mean(1)
+
+    mean = cma_mean(
+        losses,
+        dimension=len(leaf),
+        steps=stop - start,
+        sigma=sigma,
+        rng=np.random.default_rng([*key, start, 2]),
+    )
+    return decode(mean[None])[0]
+
+
+def _cma_specialize(
+    kernel: _Kernel, parent: Rule, cuts: list[_Cut], seed: int, steps: int, batch: int
+) -> Rule:
+    """Start a new covariance at each split, inheriting both child logits."""
+    schedule = _schedule(cuts, steps)
+    model = parent
+    for start, stop in zip(schedule, [*list(schedule)[1:], steps + 1], strict=True):
+        model = _split(model, schedule[start])
+        weights = _cma_stage(
+            kernel, _pack(model), model.names, [seed, 15206001], start, stop, batch, 0.085
+        )
+        model.leaves = [_leaf(row) for row in weights]
+    return model
+
+
 def train_insertion(
-    *, width: int = 21, seed: int = 6, updates: int = 4000, batch: int = 64, workers: int = 5
+    *,
+    width: int = 21,
+    seed: int = 6,
+    updates: int = 4000,
+    batch: int = 64,
+    workers: int = 5,
+    optimizer: str = "paired-dfo",
 ) -> Rule:
     """Train the 7-leaf, single-start CVRP50 (capacity 40) rule. No validation selection."""
+    if optimizer not in OPTIMIZERS:
+        raise ValueError(f"Choose an optimizer from {OPTIMIZERS}")
     if width not in (20, 21):
         raise ValueError("Choose 20 or 21 insertion concepts")
     if updates < 14 or batch < 1 or seed < 0 or not 1 <= workers <= 128:
         raise ValueError("Use >=14 updates, positive batch, nonnegative seed and 1 to 128 workers")
     kernel = _Kernel(workers)
     warmup = updates // 2
-    weights = _warm_start(kernel, seed, warmup, batch)
+    if optimizer == "cma-es":
+        weights = _cma_stage(
+            kernel, _initial(), _BASE, [seed, 15201001], 1, warmup + 1, batch, 0.26
+        )
+    else:
+        weights = _warm_start(kernel, seed, warmup, batch)
     names = [name for name in _SCALES if width == 21 or name != "gs_mutual"]
     parent = _parent(weights, names)
     cuts = _discover(kernel, parent, seed)
-    return _specialize(kernel, parent, cuts, seed, updates - warmup, batch)
+    specialize = _cma_specialize if optimizer == "cma-es" else _specialize
+    return specialize(kernel, parent, cuts, seed, updates - warmup, batch)

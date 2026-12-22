@@ -14,9 +14,9 @@ environment:
 python -m pip install ./packages/xco
 ```
 
-For imitation learning and fitting tree splits, use
-`python -m pip install './packages/xco[train]'`. This adds scikit-learn.
-Linear policy optimization and inference need only the base installation.
+Paired DFO and inference work with the base installation. For CMA-ES, install
+`python -m pip install './packages/xco[cma]'`. The `train` extra includes both
+`cma` and scikit-learn for the separate labeled-data utilities.
 
 ## Paper experiments
 
@@ -50,8 +50,8 @@ CVRP50 panel (seed 15207050). Node zero is the depot and capacity is 40.
 ### Reproduce training
 
 The optional batch evaluator uses a C++17 compiler at installation time. The
-trainer uses paired perturbations on synthetic instances and needs no expert
-solutions, scikit-learn, PyTorch or external solver.
+trainer defaults to paired perturbations on synthetic instances and needs no
+expert solutions, scikit-learn, PyTorch or external solver.
 
 ```bash
 python -m pip install ./packages/xco/native
@@ -74,8 +74,12 @@ other configuration. Set `--workers` to adjust CPU parallelism.
    1,201. Each child inherits the parent score before learning its own correction.
    Only the final moving average is exported. There is no checkpoint selection.
 
-The `cvrp` construction below still starts with the farthest customer. Its
-`xco train` command uses a different training objective.
+For CMA-ES use `xco train-insertion --optimizer cma-es --batch 8 --out tree.json`.
+It uses 16 candidates on eight shared instances per generation. At each split,
+both children inherit the parent's score and covariance adaptation restarts in
+the expanded space. This variant exports the last distribution mean. Only the
+paired-DFO defaults reproduce the archived rules. The generic `cvrp`
+construction below instead starts with the farthest customer.
 
 ## Train a rule and solve an instance
 
@@ -88,12 +92,30 @@ xco solve case.json --rule rule.json --explain
 xco benchmark case.json --rule rule.json
 ```
 
-This small run checks the pipeline. `--instances` sets the number of synthetic
-reference solutions used to estimate feature scales and fit splits. `--iters 0`
-fits the expert action labels directly. Positive values train the logits by
-trust region policy optimization (TRPO) from a uniform policy. `--kind
-mtree_linear` learns splits from the reference labels and keeps them fixed
-during TRPO. With few examples the tree may have only one leaf.
+`xco train` and `xco train-insertion` accept `--optimizer paired-dfo` (the
+default) or `--optimizer cma-es`. The same `optimizer=` names work in Python.
+
+```bash
+xco train --problem cvrptw --optimizer paired-dfo --iters 300 --batch 8 --out paired.json
+xco train --problem cvrptw --optimizer cma-es --iters 300 --batch 1 --out cma.json
+```
+
+`--instances` sets the number of baseline rollouts for feature scaling. No
+expert labels enter the updates. `--iters` must be positive. With `--kind
+mtree_linear`, the selected `new_route` and `progress` features split the
+candidate space at 0.5. If neither is selected the model has a single leaf.
+Only the coefficients and leaf intercepts are optimized. VRPTW prioritizes
+vehicle count, breaking ties by distance. The other tasks minimize distance.
+
+### Where to find the optimizers
+
+- [`optim.py`](src/xco/optim.py): `paired_dfo` evaluates opposite directions
+  on matched cases. `cma_mean` wraps pycma's `CMAEvolutionStrategy.ask/tell`.
+- [`train.py`](src/xco/train.py): `train` scores complete single-start routes,
+  compares each pair or ranks the shared CMA-ES batch, then installs the weights.
+- [`insertion.py`](src/xco/insertion.py): `_warm_start` and `_specialize` are
+  the archived CVRP50 paired updates. `_cma_stage` optimizes the active
+  coefficients at each topology using the same native batch evaluator.
 
 `benchmark` accepts several JSON paths for the same problem. It prints each
 objective and their arithmetic mean. All costs include the return to node zero.

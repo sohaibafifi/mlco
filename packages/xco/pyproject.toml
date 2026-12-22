@@ -8,7 +8,8 @@ license = { file = "LICENSE" }
 dependencies = ["numpy>=1.24,<3", "scipy>=1.10"]
 
 [project.optional-dependencies]
-train = ["scikit-learn~=1.8"]
+cma = ["cma~=4.6.0"]
+train = ["scikit-learn~=1.8", "cma~=4.6.0"]
 
 [project.scripts]
 xco = "xco.cli:main"

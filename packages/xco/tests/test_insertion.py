@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from xco import CVRP, CVRPEmpty, XCOPolicy, load_rule, routing_policy, save_rule, solve, trpo
+from xco import CVRP, CVRPEmpty, Linear, XCOPolicy, load_rule, routing_policy, save_rule, solve
 from xco.routing.geometry import distance_scale
 from xco.routing.vrp import instance
 
@@ -22,7 +22,7 @@ def test_first_move_is_learned_and_serialized(tmp_path):
     X = problem.concepts(case, [], actions)
     np.testing.assert_allclose(X[:, 0] * distance_scale(case.D), 2 * case.D[0, 1:])
     assert problem.expert_mask(case, [], actions, [[1], [2, 3]]).all()
-    model = trpo.linear(["delta"], [-1.0], 0.0, [0.0], [1.0])
+    model = Linear.from_weights(["delta"], [-1.0], 0.0, [0.0], [1.0])
     policy = XCOPolicy(problem, model)
     assert problem.step(case, [], actions[policy.score(X).argmax()]) == [[1]]
     path = tmp_path / "rule.json"

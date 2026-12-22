@@ -8,7 +8,8 @@ training. It uses CPU only. No pretrained rules, external solvers, Torch or
 
 ```bash
 run=packages/xco/paper/run.sh
-bash "$run" smoke                       # installation and end-to-end check
+bash "$run" smoke                       # paired DFO by default
+bash "$run" smoke --optimizer cma-es    # independent CMA-ES output directory
 bash "$run" paper --stage fetch         # verify all 196 published inputs
 bash "$run" paper --offline             # train, infer and report, using cached data
 ```
@@ -16,12 +17,12 @@ bash "$run" paper --offline             # train, infer and report, using cached 
 `bash packages/xco/paper/run.sh paper` also works from an empty directory of
 outputs. It fetches missing data as it goes. The **smoke** profile runs one seed,
 one instance per external panel and two per synthetic size. It reduces training
-to one TRPO update or 14 CVRP updates with batch size two. It checks the code
+to one update for TSP and VRPTW or 14 for CVRP, at 16 scored constructions per update. It checks the code
 path, not solution quality. Do not mix its numbers with the paper results.
 
 ## Run in stages
 
-The full profile trains 60 models, then evaluates two deterministic heuristics
+Each optimizer’s full profile trains 60 models, then evaluates two deterministic heuristics
 and 20 trained rules per problem. To run it in stages instead of all at once:
 
 ```bash
@@ -33,7 +34,9 @@ bash "$run" paper --out "$out" --stage infer --offline
 bash "$run" paper --out "$out" --stage report --offline
 ```
 
-Use a new `--out` for a fresh fit. Repeat the same command after interruption:
+Pass `--optimizer paired-dfo` or `--optimizer cma-es` consistently at each
+stage. The default destination is `outputs/xco-paper/OPTIMIZER/PROFILE/`.
+A custom `--out` must be unique to each optimizer. Use a new `--out` for a fresh fit. Repeat the same command after interruption:
 training resumes at completed rule files and inference at completed prediction
 files. The manifest rejects changes to the protocol, source hashes and recorded
 environment. Do not run two writers against the same directory. To split work,
@@ -53,7 +56,7 @@ To solve a single JSON instance with an exported rule:
 
 ```bash
 outputs/xco-paper/venv/bin/xco solve packages/xco/examples/cvrp50.json \
-    --rule outputs/xco-paper/paper/cvrp/rules/full-6.json --explain
+    --rule outputs/xco-paper/paired-dfo/paper/cvrp/rules/full-6.json --explain
 ```
 
 ## Training and controls
@@ -65,19 +68,33 @@ arms and `manifest.json` records their exact arguments.
 
 | Problem | Full arm | Retrained ablation |
 | --- | --- | --- |
-| TSP | 12 insertion concepts, linear TRPO | `no_regret`: omit the second-best edge gap |
+| TSP | 12 insertion concepts, linear scorer | `no_regret`: omit the second-best edge gap |
 | CVRP | 21 concepts, seven-leaf residual tree | `no_mutual`: omit the reciprocal customer-pair rank |
-| VRPTW | 28 insertion concepts, linear TRPO | `no_time_scores`: omit the six explicit time-window features, keep feasibility checks |
+| VRPTW | 28 insertion concepts, linear scorer | `no_time_scores`: omit the six explicit time-window features, keep feasibility checks |
 
-TSP and VRPTW train on size 20. The trainer uses 128 synthetic reference cases
-for scaling, then 300 TRPO updates with four fresh instances per update. It
-samples multiple starting trajectories **during training**. TRPO rewards lower
-distance, including for VRPTW. The VRPTW arm is the package's `cvrptw` rule,
-not the separate 39-concept CMA-ES experiment or a fleet-first training loss.
+TSP and VRPTW use size 20, 128 baseline rollouts to standardize concepts and
+300 updates. TSP minimizes distance. VRPTW minimizes vehicles before distance:
+paired DFO compares each pair on one instance, while CMA-ES ranks total fleet
+then total distance on the shared batch. This is the 28-concept `cvrptw`
+construction, not the separate historical 39-concept experiment.
 
-CVRP uses the restored empty-start CVRP50 trainer (capacity 40), with 2,000
-warm-up and 2,000 specialization updates of 64 paired cases. Split screening
-uses additional training cases. Export uses the last moving average.
+CVRP uses the empty-start CVRP50 trainer (capacity 40), with 2,000 warm-up
+and 2,000 specialization updates. Split screening uses additional cases whose
+count depends on the available predicates. Both optimizers start the children
+at their parent's score. CMA-ES restarts adaptation when the tree expands.
+
+| Full profile | Paired DFO pairs | CMA-ES population × shared cases | Constructions/update |
+| --- | ---: | ---: | ---: |
+| TSP, VRPTW | 8 | 16 × 1 | 16 |
+| CVRP | 64 | 16 × 8 | 128 |
+
+These budgets match the number of scored training routes per update, not the
+number of distinct instances, screening work, or wall time. Every candidate
+gets one greedy start per case. Paired DFO exports its moving average and
+CMA-ES exports its final distribution mean. Neither picks the best sampled rule.
+The [optimizer code](../src/xco/optim.py) is shared by the standalone CLI and
+this runner. The [CVRP50 trainer](../src/xco/insertion.py) retains its own
+paired update for exact replay of the archived rules.
 
 Inference reloads each JSON rule and makes **one greedy construction** per
 case, with no augmentation, restart, route repair or local search. TSP starts

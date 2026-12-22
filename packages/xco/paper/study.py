@@ -9,6 +9,7 @@ from pathlib import Path
 from time import perf_counter
 
 import xco
+from xco.optim import OPTIMIZERS, POPULATION
 
 from .panels import Case
 
@@ -25,8 +26,13 @@ class Job:
         return self.method if self.seed is None else f"{self.method}-{self.seed}"
 
 
-def jobs(problem: str, smoke: bool, workers: int) -> list[Job]:
+def jobs(problem: str, smoke: bool, workers: int, optimizer: str = "paired-dfo") -> list[Job]:
     construction = {"tsp": "tsp", "cvrp": "cvrp_empty", "vrptw": "cvrptw"}[problem]
+    if optimizer not in OPTIMIZERS:
+        raise ValueError(f"Unknown XCO optimizer {optimizer!r}")
+    # Match the number of scored constructions, not the number of distinct cases.
+    budget = 128 if problem == "cvrp" and not smoke else 16
+    batch = budget // (POPULATION if optimizer == "cma-es" else 2)
     result = [Job(method, None, construction, {}) for method in ("farthest", "regret")]
     for seed in range(6, 7 if smoke else 16):
         if problem == "cvrp":
@@ -37,10 +43,11 @@ def jobs(problem: str, smoke: bool, workers: int) -> list[Job]:
                         seed,
                         construction,
                         dict(
+                            optimizer=optimizer,
                             width=width,
                             workers=workers,
                             updates=14 if smoke else 4000,
-                            batch=2 if smoke else 64,
+                            batch=batch,
                         ),
                     )
                 )
@@ -59,6 +66,8 @@ def jobs(problem: str, smoke: bool, workers: int) -> list[Job]:
                         seed,
                         construction,
                         dict(
+                            optimizer=optimizer,
+                            batch=batch,
                             kind="linear",
                             concepts=columns,
                             size=10 if smoke else 20,

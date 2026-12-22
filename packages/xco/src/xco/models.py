@@ -92,7 +92,7 @@ class Scorer:
         return "mtree_linear" if isinstance(self.root, Split) else "linear"
 
     def apply(self, X: np.ndarray) -> np.ndarray:
-        """Return the leaf index for each row, also used to build TRPO features."""
+        """Return the leaf index for each row."""
         ids = np.empty(len(X), dtype=int)
 
         def visit(node: Split | int, rows: np.ndarray) -> None:
@@ -168,7 +168,22 @@ class Scorer:
 
 
 class Linear(Scorer):
-    """Binary imitation uses probabilities. Policy optimization uses raw logits."""
+    """Binary imitation uses probabilities. Greedy optimization uses raw logits."""
+
+    @classmethod
+    def from_weights(cls, names: Sequence[str], weights, bias, mean, scale) -> Self:
+        """Build a portable raw-logit scorer from standardized coefficients."""
+        model = cls(names)
+        leaf = Leaf(
+            np.asarray(mean, float),
+            np.asarray(scale, float),
+            np.asarray(weights, float),
+            float(bias),
+        )
+        if len(leaf.weights) != len(model.names):
+            raise ValueError("Provide one XCO weight per concept")
+        model.leaves = [leaf]
+        return model
 
     def fit(self, X: np.ndarray, y: np.ndarray) -> Self:
         self.leaves = [Leaf.fit(*self._training_data(X, y))]

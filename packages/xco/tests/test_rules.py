@@ -5,7 +5,7 @@ import json
 import numpy as np
 import pytest
 
-from xco import Linear, ModelTree, Rule, load_rule, msx, save_rule, trpo
+from xco import Linear, ModelTree, Rule, load_rule, msx, save_rule
 from xco.core import tied
 from xco.models import Split
 
@@ -21,7 +21,7 @@ def test_rule_round_trip(tmp_path, kind):
     if kind == "linear":
         model = Linear(names).fit(X, y)
     elif kind == "logit":
-        model = trpo.linear(names, [0.1, 100, -3], 90.0, X.mean(0), X.std(0))
+        model = Linear.from_weights(names, [0.1, 100, -3], 90.0, X.mean(0), X.std(0))
     else:
         if kind == "constant_leaves":
             y = (X[:, 1] > 5).astype(int)
@@ -43,7 +43,7 @@ def test_rule_round_trip(tmp_path, kind):
 
 def test_rule_rejects_malformed_data(tmp_path):
     path = tmp_path / "rule.json"
-    save_rule(path, "tsp", trpo.linear(["delta"], [-1], 0, [0], [1]))
+    save_rule(path, "tsp", Linear.from_weights(["delta"], [-1], 0, [0], [1]))
     data = json.loads(path.read_text())
     for bad in (
         {"schema": "unknown"},

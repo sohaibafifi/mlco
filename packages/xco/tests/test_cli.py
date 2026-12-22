@@ -65,11 +65,29 @@ def test_bad_concept_is_a_cli_error(tmp_path, capsys):
     assert not (tmp_path / "bad.json").exists()
 
 
-@pytest.mark.parametrize("kind", ["linear", "mtree_linear"])
-def test_imitation_is_reproducible(kind):
-    pytest.importorskip("sklearn")
-
-    def fit():
-        return train("cvrp", kind=kind, size=6, instances=5, iters=0, seed=7)
-
-    assert fit().describe() == fit().describe()
+@pytest.mark.parametrize("optimizer", ["paired-dfo", "cma-es"])
+def test_cli_optimizer(tmp_path, optimizer):
+    if optimizer == "cma-es":
+        pytest.importorskip("cma")
+    target = tmp_path / "fit.json"
+    main(
+        [
+            "train",
+            "--problem",
+            "cvrptw",
+            "--optimizer",
+            optimizer,
+            "--iters",
+            "2",
+            "--instances",
+            "2",
+            "--batch",
+            "2",
+            "--size",
+            "6",
+            "--out",
+            str(target),
+        ]
+    )
+    expected = train("cvrptw", optimizer=optimizer, size=6, instances=2, iters=2, batch=2)
+    assert load_rule(target).describe() == expected.describe()
