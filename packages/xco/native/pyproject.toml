@@ -1,0 +1,16 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "xco-native"
+version = "0.2.0"
+description = "Optional C++17 CPU accelerator for XCO CVRP insertion policies"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+license = "MIT"
+dependencies = ["numpy>=1.24,<3"]
+
+[tool.scikit-build]
+wheel.packages = []
+sdist.include = ["CMakeLists.txt", "*.cpp", "*.hpp", "LICENSE", "README.md"]

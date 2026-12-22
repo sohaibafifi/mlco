@@ -8,6 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 from statistics import fmean
 
+from .insertion import train_insertion
 from .routing import CONSTRUCTIONS
 from .rule import load_rule, save_rule
 from .solve import solve
@@ -18,7 +19,9 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="xco", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     fit = commands.add_parser("train", help="Fit a portable rule on synthetic instances.")
-    fit.add_argument("--problem", choices=CONSTRUCTIONS, required=True)
+    fit.add_argument(
+        "--problem", choices=[c for c in CONSTRUCTIONS if c != "cvrp_empty"], required=True
+    )
     fit.add_argument("--kind", choices=("linear", "mtree_linear"), default="linear")
     fit.add_argument("--size", type=int, default=10)
     fit.add_argument("--instances", type=int, default=32, help="Number of reference solutions.")
@@ -26,6 +29,19 @@ def main(argv: list[str] | None = None) -> None:
     fit.add_argument("--iters", type=int, default=2, help="TRPO updates; 0 for imitation only.")
     fit.add_argument("--seed", type=int, default=0)
     fit.add_argument("--out", type=Path, required=True)
+    insert = commands.add_parser(
+        "train-insertion", help="Fit the single-start, seven-leaf CVRP50 rule."
+    )
+    insert.add_argument(
+        "--width", type=int, choices=(20, 21), default=21, help="Number of concepts."
+    )
+    insert.add_argument("--seed", type=int, default=6)
+    insert.add_argument(
+        "--updates", type=int, default=4000, help="Total updates across both phases."
+    )
+    insert.add_argument("--batch", type=int, default=64, help="Fresh paired cases per update.")
+    insert.add_argument("--workers", type=int, default=5, help="CPU threads for batch evaluation.")
+    insert.add_argument("--out", type=Path, required=True)
     run = commands.add_parser("solve", help="Construct and validate one solution.")
     run.add_argument("instance", type=Path)
     run.add_argument("--rule", type=Path, required=True)
@@ -35,6 +51,18 @@ def main(argv: list[str] | None = None) -> None:
     bench.add_argument("--rule", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
+        if args.command == "train-insertion":
+            rule = train_insertion(
+                width=args.width,
+                seed=args.seed,
+                updates=args.updates,
+                batch=args.batch,
+                workers=args.workers,
+            )
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            save_rule(args.out, rule.construction, rule)
+            print(rule.describe())
+            return
         if args.command == "train":
             model = train(
                 args.problem,
@@ -63,5 +91,5 @@ def main(argv: list[str] | None = None) -> None:
         if error.name != "sklearn":
             raise
         parser.error("Install xco[train] to fit imitation models and trees")
-    except (OSError, ValueError) as error:
+    except (ImportError, OSError, ValueError) as error:
         parser.error(str(error))

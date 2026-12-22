@@ -29,6 +29,8 @@ jobs:
           uv sync --frozen --all-packages --python ${{ matrix.python }}
           --extra jax --extra gnn --extra mamba --extra cp
           --extra report --extra analysis --extra experiments --extra train
+      - name: Build the optional XCO insertion trainer
+        run: uv pip install --no-deps ./packages/xco/native
       - name: Check package versions
         run: uv run --no-sync python scripts/version.py --check
       - run: uv run --no-sync ruff check packages scripts

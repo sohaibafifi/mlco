@@ -23,6 +23,8 @@ def train(
     seed: int = 0,
 ) -> Linear | ModelTree:
     """Learn by imitation (iters=0) or train logits with fixed splits using TRPO."""
+    if construction == "cvrp_empty":
+        raise ValueError("Use train_insertion() for empty-start CVRP50 training")
     if construction not in CONSTRUCTIONS or kind not in ("linear", "mtree_linear"):
         raise ValueError("Unknown XCO construction or scorer")
     if size < 4 or instances < 1 or iters < 0 or seed < 0:

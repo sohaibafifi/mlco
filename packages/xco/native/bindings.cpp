@@ -1,0 +1,94 @@
+#include "insertion.hpp"
+#include <pybind11/numpy.h>
+#include <pybind11/pybind11.h>
+
+#include <future>
+#include <memory>
+#include <vector>
+
+namespace py = pybind11;
+namespace {
+using Array = py::array_t<double, py::array::c_style | py::array::forcecast>;
+using Index = py::ssize_t;
+
+void require(bool ok, const char *why) {
+  if (!ok) throw std::invalid_argument(why);
+}
+
+// Check the complete packed representation before starting workers. Forward-only
+// child indices guarantee termination; padding rows are zero-valued leaves.
+void validate_trees(const Array &trees, Index nodes, Index width) {
+  for (Index i = 0; i < trees.size(); i += width) {
+    const double *row = trees.data() + i;
+    for (Index j = 0; j < width; ++j)
+      require(std::isfinite(row[j]), "Nonfinite tree parameter");
+    if (row[0] == -1) continue;
+    require(row[0] >= 0 && row[0] < width - 2 && std::floor(row[0]) == row[0],
+            "Invalid split feature");
+    for (int child : {2, 3}) {
+      double id = row[child];
+      require(id > (i / width) % nodes && id < nodes && std::floor(id) == id,
+              "Invalid split child");
+    }
+  }
+}
+
+py::tuple evaluate(Array distances, Array demand, double capacity, Array trees, int workers) {
+  require(workers > 0 && workers <= 128, "Expected 1 to 128 workers");
+  require(distances.ndim() == 3 && demand.ndim() == 2, "Expected batched inputs");
+  const Index batch = demand.shape(0), n = demand.shape(1);
+  require(batch > 0 && n >= 2 && n <= xco::max_customers + 1 &&
+              distances.shape(0) == batch && distances.shape(1) == n && distances.shape(2) == n,
+          "Expected matching matrices for 1 to 100 customers");
+  // Match Python load checks exactly: integral loads, tolerance strictly below 1.
+  require(capacity >= 1 && capacity < 1e9 && std::floor(capacity) == capacity,
+          "Expected positive integer capacity below 1e9");
+  for (Index i = 0; i < demand.size(); ++i) {
+    const double value = demand.data()[i];
+    require(value >= 0 && value <= capacity && value == std::floor(value) && (i % n || value == 0),
+            "Expected integer demands within capacity and depot demand zero");
+    const auto base = i / n * n * n;
+    for (Index j = 0; j < n; ++j) {
+      double d = distances.data()[i * n + j];
+      require(d >= 0 && d < 1e100 && (j != i % n || d == 0) &&
+                  d == distances.data()[base + j * n + i % n],
+              "Expected finite symmetric distances and zero diagonal");
+    }
+  }
+  const bool paired = trees.ndim() == 4;
+  require(trees.ndim() == 3 || (paired && trees.shape(1) == batch), "Invalid tree batch");
+  const Index count = trees.shape(0), nodes = trees.shape(trees.ndim() - 2);
+  const Index width = trees.shape(trees.ndim() - 1);
+  require(count > 0 && nodes > 0 && (width == 17 || width == 22 || width == 23),
+          "Unsupported packed tree layout");
+  validate_trees(trees, nodes, width);
+  auto solve = width == 17 ? xco::run<15> : width == 22 ? xco::run<20> : xco::run<21>;
+  py::array_t<double> costs({count, batch});
+  py::array_t<int> routes({count, batch, 2 * n});
+  auto *out = routes.mutable_data();
+  std::fill_n(out, routes.size(), 0);
+  auto *cost = costs.mutable_data();
+  const auto *D = distances.data(), *d = demand.data(), *rules = trees.data();
+  const Index tasks = count * batch;
+  const Index lanes = std::min<Index>(workers, tasks);
+  auto work = [=](Index lane) {
+    std::unique_ptr<xco::Workspace> workspace(new xco::Workspace);
+    for (Index i = lane; i < tasks; i += lanes) {
+      const Index item = i % batch, tree = paired ? i : i / batch;
+      cost[i] = solve(static_cast<int>(n), D + item * n * n, d + item * n, capacity,
+                      rules + tree * nodes * width, out + i * 2 * n, *workspace);
+    }
+  };
+  // Join even on worker exceptions; workers touch only the validated raw arrays.
+  std::vector<std::future<void>> pool;
+  for (Index lane = 1; lane < lanes; ++lane)
+    pool.push_back(std::async(std::launch::async, work, lane));
+  work(0);
+  for (auto &job : pool) job.get();
+  return py::make_tuple(costs, routes);
+}
+}  // namespace
+
+PYBIND11_MODULE(_xco_native, module) {
+  module.def("evaluate", &evaluate, "Evaluate packed trees against a batch of CVRP instances.");
+}

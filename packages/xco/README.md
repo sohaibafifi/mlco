@@ -18,6 +18,59 @@ For imitation learning and fitting tree splits, use
 `python -m pip install './packages/xco[train]'`. This adds scikit-learn.
 Linear policy optimization and inference need only the base installation.
 
+## CVRP50: one construction from an empty depot
+
+The `cvrp_empty` rule chooses the first customer. At each subsequent step it
+chooses a customer, a route and an insertion position together. Opening a route
+is an insertion on the depot self-loop. A CVRP50 solution takes 50 decisions,
+with no restarts, local search or choice among completed solutions.
+
+Try the archived rule without compiling anything. Run these commands from the
+repository root:
+
+```bash
+examples=packages/xco/examples
+xco solve "$examples/cvrp50.json" --rule "$examples/cvrp50-21-seed6.json" --explain
+xco solve "$examples/cvrp50.json" --rule "$examples/cvrp50-20-seed6.json"
+```
+
+The rules are the final moving averages for seed 6, the first of the ten
+training seeds (6–15). Both trees have seven linear leaves. Only the 21-concept
+version uses `gs_mutual`, a reciprocal rank for pairs of customers that could
+share a vehicle. Both rules measure the cost of blocking future insertions and
+losing promising partners. The example is the first instance of the independent
+CVRP50 panel (seed 15207050). Node zero is the depot and capacity is 40.
+
+### Reproduce training
+
+The optional batch evaluator uses a C++17 compiler at installation time. The
+trainer uses paired perturbations on synthetic instances and needs no expert
+solutions, scikit-learn, PyTorch or external solver.
+
+```bash
+python -m pip install ./packages/xco/native
+xco train-insertion --width 21 --seed 6 --updates 4000 --batch 64 --workers 5 \
+    --out outputs/cvrp50.json
+xco solve packages/xco/examples/cvrp50.json --rule outputs/cvrp50.json
+```
+
+The equivalent Python call is `rule = xco.train_insertion(width=21, seed=6)`.
+Pass that rule to `xco.solve` or save it with
+`xco.save_rule("rule.json", rule.construction, rule)`. Use `width=20` for the
+other configuration. Set `--workers` to adjust CPU parallelism.
+
+1. The first 2,000 updates learn separate linear scores for existing routes and
+   new routes. Each pair of opposite perturbations sees the same instance.
+2. The trainer proposes five splits using the four highest-ranked actions at
+   each decision. It compares the splits by completed route distance on fresh
+   training cases, then discards the temporary intercept shifts.
+3. The next 2,000 updates introduce the splits at steps 1, 301, 601, 901 and
+   1,201. Each child inherits the parent score before learning its own correction.
+   Only the final moving average is exported. There is no checkpoint selection.
+
+The `cvrp` construction below still starts with the farthest customer. Its
+`xco train` command uses a different training objective.
+
 ## Train a rule and solve an instance
 
 ```bash
@@ -67,7 +120,8 @@ is the intercept. Terms sum to the logit, even for probability-scored rules.
 | --- | --- | --- |
 | `tsp` | `tsp` | Insert a city into a partial cycle |
 | `tsp_append` | `tsp` | Append a city to the current path |
-| `cvrp` | `cvrp` | Insert a customer or open a route |
+| `cvrp` | `cvrp` | Insert a customer or open a route, farthest customer first |
+| `cvrp_empty` | `cvrp` | Learn every insertion from the first customer (`train-insertion`) |
 | `cvrp_merge` | `cvrp` | Join two compatible route ends |
 | `cvrptw` | `cvrptw` | Insert while respecting service windows |
 

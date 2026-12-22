@@ -1,5 +1,6 @@
 """Routing constructions and their corresponding instance types."""
 
+from .insertion import CVRPEmpty
 from .instance import (
     CVRPInstance,
     Instance,
@@ -16,6 +17,7 @@ CONSTRUCTIONS = {
     "tsp": TSPInsertion,
     "tsp_append": TSP,
     "cvrp": CVRP,
+    "cvrp_empty": CVRPEmpty,
     "cvrp_merge": CVRPMerge,
     "cvrptw": CVRPTW,
 }
@@ -25,6 +27,7 @@ __all__ = [
     "CVRP",
     "CVRPTW",
     "TSP",
+    "CVRPEmpty",
     "CVRPInstance",
     "CVRPMerge",
     "Instance",

@@ -1,9 +1,19 @@
 """Explainable construction policies over named action concepts."""
 
 from .core import Problem, dataset, msx, rollout, top1
+from .insertion import train_insertion
 from .models import Linear, ModelTree, Scorer
 from .policy import XCOPolicy
-from .routing import CVRP, CVRPTW, TSP, CVRPMerge, TSPInsertion, load_instance, make_instance
+from .routing import (
+    CVRP,
+    CVRPTW,
+    TSP,
+    CVRPEmpty,
+    CVRPMerge,
+    TSPInsertion,
+    load_instance,
+    make_instance,
+)
 from .rule import Rule, load_rule, save_rule
 from .solve import Solution, routing_policy, solve, validate_routes
 from .train import train
@@ -12,6 +22,7 @@ __all__ = [
     "CVRP",
     "CVRPTW",
     "TSP",
+    "CVRPEmpty",
     "CVRPMerge",
     "Linear",
     "ModelTree",
@@ -32,5 +43,6 @@ __all__ = [
     "solve",
     "top1",
     "train",
+    "train_insertion",
     "validate_routes",
 ]
