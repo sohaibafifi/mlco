@@ -9,6 +9,7 @@ from .instance import (
     load_instance,
     make_instance,
 )
+from .time_insertion import CVRPTWEmpty
 from .tsp import TSP, TSPInsertion
 from .vrp import CVRP, CVRPMerge
 from .vrptw import CVRPTW
@@ -20,6 +21,7 @@ CONSTRUCTIONS = {
     "cvrp_empty": CVRPEmpty,
     "cvrp_merge": CVRPMerge,
     "cvrptw": CVRPTW,
+    "cvrptw_empty": CVRPTWEmpty,
 }
 
 __all__ = [
@@ -30,6 +32,7 @@ __all__ = [
     "CVRPEmpty",
     "CVRPInstance",
     "CVRPMerge",
+    "CVRPTWEmpty",
     "Instance",
     "TSPInsertion",
     "TSPInstance",

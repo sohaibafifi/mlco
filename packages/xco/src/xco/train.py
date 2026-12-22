@@ -59,6 +59,8 @@ def train(
     batch: int = 8,
 ) -> Linear | ModelTree:
     """Fit logits from complete greedy routes. Calibration needs no expert labels."""
+    if construction == "cvrptw_empty":
+        raise ValueError("Use train_vrptw() for empty-start CVRPTW training")
     if construction == "cvrp_empty":
         raise ValueError("Use train_insertion() for empty-start CVRP50 training")
     if construction not in CONSTRUCTIONS or kind not in ("linear", "mtree_linear"):

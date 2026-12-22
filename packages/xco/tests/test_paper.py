@@ -35,14 +35,17 @@ def test_frozen_panels_and_arms():
             if problem == "cvrp":
                 assert full.parameters == dict(reduced.parameters, width=21)
                 assert reduced.parameters["width"] == 20
+            elif problem == "vrptw":
+                assert full.construction == "cvrptw_empty"
+                assert full.parameters == dict(reduced.parameters, width=39)
+                assert reduced.parameters["width"] == 32 and reduced.method == "no_impact"
+                assert full.parameters["cold_start"] and full.parameters["steps"] == 600
             else:
                 assert full.parameters == dict(
                     reduced.parameters, concepts=full.parameters["concepts"]
                 )
                 removed = set(full.parameters["concepts"]) - set(reduced.parameters["concepts"])
-                assert removed == (
-                    {"regret"} if problem == "tsp" else set(xco.CVRPTW.concept_names[-6:])
-                )
+                assert removed == {"regret"}
 
 
 def test_download_checks_offline_and_corrupt_data(tmp_path):
@@ -165,6 +168,12 @@ def test_match_optimizer_evaluation_budgets(smoke):
         cma = study.jobs(problem, smoke, 5, "cma-es")[2:]
         for left, right in zip(paired, cma, strict=True):
             assert left.name == right.name
+            if problem == "vrptw":
+                assert left.parameters["steps"] * 32 == right.parameters["steps"] * 128
+                assert left.parameters == dict(
+                    right.parameters, optimizer="paired-dfo", steps=left.parameters["steps"]
+                )
+                continue
             assert left.parameters["batch"] * 2 == right.parameters["batch"] * 16
             assert left.parameters == dict(
                 right.parameters, optimizer="paired-dfo", batch=left.parameters["batch"]

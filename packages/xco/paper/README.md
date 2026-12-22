@@ -3,8 +3,8 @@
 Run from the root of a Git checkout with Bash, [uv](https://docs.astral.sh/uv/)
 and a C++17 compiler. The launcher creates `outputs/xco-paper/venv` with Python
 3.12 and the workspace lockfile, then builds `packages/xco/native` for CVRP
-training. It uses CPU only. No pretrained rules, external solvers, Torch or
-`neuro_co` packages are needed.
+and VRPTW training. It uses CPU only. The default study starts from scratch. It needs no
+external solvers, Torch or `neuro_co` packages.
 
 ```bash
 run=packages/xco/paper/run.sh
@@ -17,7 +17,8 @@ bash "$run" paper --offline             # train, infer and report, using cached 
 `bash packages/xco/paper/run.sh paper` also works from an empty directory of
 outputs. It fetches missing data as it goes. The **smoke** profile runs one seed,
 one instance per external panel and two per synthetic size. It reduces training
-to one update for TSP and VRPTW or 14 for CVRP, at 16 scored constructions per update. It checks the code
+to one update for TSP and 14 for CVRP (16 scored constructions per update).
+VRPTW scores 128 constructions in four paired steps or one CMA generation. It checks the code
 path, not solution quality. Do not mix its numbers with the paper results.
 
 ## Run in stages
@@ -41,7 +42,7 @@ training resumes at completed rule files and inference at completed prediction
 files. The manifest rejects changes to the protocol, source hashes and recorded
 environment. Do not run two writers against the same directory. To split work,
 pass e.g. `--problems cvrp` or `--problems tsp vrptw`. `--workers 5` controls
-CVRP training threads. Keep it fixed across stages. For a synthetic-only run,
+CVRP and VRPTW training threads. Keep it fixed across stages. For a synthetic-only run,
 pass `--synthetic-only` in every stage and skip `fetch`.
 
 The shared download cache is `outputs/xco-paper/data` (`--cache` overrides it).
@@ -70,13 +71,32 @@ arms and `manifest.json` records their exact arguments.
 | --- | --- | --- |
 | TSP | 12 insertion concepts, linear scorer | `no_regret`: omit the second-best edge gap |
 | CVRP | 21 concepts, seven-leaf residual tree | `no_mutual`: omit the reciprocal customer-pair rank |
-| VRPTW | 28 insertion concepts, linear scorer | `no_time_scores`: omit the six explicit time-window features, keep feasibility checks |
+| VRPTW | 39 insertion concepts, two linear leaves | `no_impact`: omit the last seven impact concepts; keep scheduling, time features and feasibility checks |
 
-TSP and VRPTW use size 20, 128 baseline rollouts to standardize concepts and
-300 updates. TSP minimizes distance. VRPTW minimizes vehicles before distance:
-paired DFO compares each pair on one instance, while CMA-ES ranks total fleet
-then total distance on the shared batch. This is the 28-concept `cvrptw`
-construction, not the separate historical 39-concept experiment.
+TSP trains on size 20, with 128 baseline rollouts to standardize concepts and
+300 updates to minimize distance. VRPTW trains on a synthetic Solomon-inspired
+mixture of 50-customer instances. Both VRPTW arms use the same fixed
+`new_route` split. They minimize vehicles, breaking fleet ties by distance.
+The extra seven concepts measure waiting beyond the ready time, external time
+margins, incompatibility, average detour, average downstream delay, time-aware
+regret and lost predecessor slack.
+
+`--vrptw-init cold` (default) starts all coefficients at zero. To reproduce
+the earlier **fine-tuning** experiment, use the bundled seed-specific parent
+averages. Use a separate directory and the same options for all its stages:
+
+```bash
+bash packages/xco/paper/run.sh paper --problems vrptw --optimizer paired-dfo \
+  --vrptw-init historical --out outputs/historical-dfo
+bash packages/xco/paper/run.sh paper --problems vrptw --optimizer cma-es \
+  --vrptw-init historical --out outputs/historical-cma
+```
+
+The manifest records the initialization and hashes the parent vectors when
+used. `cma==4.4.0` matches the original optimizer. The two-leaf VRPTW policies
+export the final moving average. Each full VRPTW arm scores 19,200 constructions:
+600 paired updates of 16 pairs, or 150 CMA generations of 16 candidates on eight
+shared cases. The separate `xco train-vrptw --adaptive` experiment is not in this matrix.
 
 CVRP uses the empty-start CVRP50 trainer (capacity 40), with 2,000 warm-up
 and 2,000 specialization updates. Split screening uses additional cases whose
@@ -85,21 +105,21 @@ at their parent's score. CMA-ES restarts adaptation when the tree expands.
 
 | Full profile | Paired DFO pairs | CMA-ES population × shared cases | Constructions/update |
 | --- | ---: | ---: | ---: |
-| TSP, VRPTW | 8 | 16 × 1 | 16 |
+| TSP | 8 | 16 × 1 | 16 |
 | CVRP | 64 | 16 × 8 | 128 |
+| VRPTW | 16 | 16 × 8 | 32 paired / 128 CMA |
 
-These budgets match the number of scored training routes per update, not the
+These budgets match the number of scored training routes per fit, not the
 number of distinct instances, screening work, or wall time. Every candidate
-gets one greedy start per case. Paired DFO exports its moving average and
-CMA-ES exports its final distribution mean. Neither picks the best sampled rule.
+gets one greedy start per case. Paired DFO exports its moving average.
+CMA-ES exports its final distribution mean on TSP and CVRP. Neither picks the best sampled rule.
 The [optimizer code](../src/xco/optim.py) is shared by the standalone CLI and
 this runner. The [CVRP50 trainer](../src/xco/insertion.py) retains its own
 paired update for exact replay of the archived rules.
 
 Inference reloads each JSON rule and makes **one greedy construction** per
 case, with no augmentation, restart, route repair or local search. TSP starts
-with node zero and its farthest neighbour. CVRP starts empty. VRPTW starts
-with the farthest customer. The package's farthest-insertion and regret
+with node zero and its farthest neighbour. Both trained vehicle routing policies start empty. The package's farthest-insertion and regret
 heuristics run once on each case and are shared across paired comparisons.
 These are constructive controls, not state-of-the-art search baselines.
 
@@ -128,7 +148,7 @@ size. A gap to a reference is `100 * (distance / reference - 1)`.
 
 ## Read the results
 
-Each problem writes to `outputs/xco-paper/{smoke,paper}/{tsp,cvrp,vrptw}`
+Each problem writes to `outputs/xco-paper/OPTIMIZER/{smoke,paper}/{tsp,cvrp,vrptw}`
 or its subdirectory under `--out`.
 
 * `manifest.json`, `rules/*.json`, `rules/*.meta.json`: protocol, revision,

@@ -42,6 +42,28 @@ def paired_dfo(
     return average
 
 
+def cma_strategy(dimension: int, sigma: float, randn: Callable):
+    """Set up full-covariance pycma with a caller-owned random stream."""
+    try:
+        import cma
+    except ModuleNotFoundError as error:
+        raise ImportError("Install xco[cma] to train with CMA-ES") from error
+
+    # pycma otherwise seeds the process-global RNG, including a time seed for zero.
+    return cma.CMAEvolutionStrategy(
+        np.zeros(dimension),
+        sigma,
+        dict(
+            popsize=POPULATION,
+            seed=np.nan,
+            randn=randn,
+            verbose=-9,
+            verb_log=0,
+            verb_disp=0,
+        ),
+    )
+
+
 def cma_mean(
     evaluate: Callable[[int, np.ndarray], np.ndarray],
     *,
@@ -51,24 +73,7 @@ def cma_mean(
     rng: np.random.Generator,
 ) -> np.ndarray:
     """Minimize losses on fresh shared batches and return the final distribution mean."""
-    try:
-        import cma
-    except ModuleNotFoundError as error:
-        raise ImportError("Install xco[cma] to train with CMA-ES") from error
-
-    # pycma otherwise seeds the process-global RNG, including a time seed for zero.
-    es = cma.CMAEvolutionStrategy(
-        np.zeros(dimension),
-        sigma,
-        dict(
-            popsize=POPULATION,
-            seed=np.nan,
-            randn=lambda *shape: rng.standard_normal(shape),
-            verbose=-9,
-            verb_log=0,
-            verb_disp=0,
-        ),
-    )
+    es = cma_strategy(dimension, sigma, lambda *shape: rng.standard_normal(shape))
     for step in range(1, steps + 1):
         candidates = es.ask()
         loss = evaluate(step, np.asarray(candidates))

@@ -5,7 +5,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "xco-native"
 version = "0.2.0"
-description = "Optional C++17 CPU accelerator for XCO CVRP insertion policies"
+description = "Optional C++17 CPU accelerator for XCO CVRP and CVRPTW insertion policies"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 license = "MIT"

@@ -10,6 +10,7 @@ from .routing import (
     TSP,
     CVRPEmpty,
     CVRPMerge,
+    CVRPTWEmpty,
     TSPInsertion,
     load_instance,
     make_instance,
@@ -17,6 +18,7 @@ from .routing import (
 from .rule import Rule, load_rule, save_rule
 from .solve import Solution, routing_policy, solve, validate_routes
 from .train import train
+from .vrptw import train_vrptw
 
 __all__ = [
     "CVRP",
@@ -24,6 +26,7 @@ __all__ = [
     "TSP",
     "CVRPEmpty",
     "CVRPMerge",
+    "CVRPTWEmpty",
     "Linear",
     "ModelTree",
     "Problem",
@@ -44,5 +47,6 @@ __all__ = [
     "top1",
     "train",
     "train_insertion",
+    "train_vrptw",
     "validate_routes",
 ]

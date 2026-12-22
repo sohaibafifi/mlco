@@ -26,8 +26,17 @@ class Job:
         return self.method if self.seed is None else f"{self.method}-{self.seed}"
 
 
-def jobs(problem: str, smoke: bool, workers: int, optimizer: str = "paired-dfo") -> list[Job]:
-    construction = {"tsp": "tsp", "cvrp": "cvrp_empty", "vrptw": "cvrptw"}[problem]
+def jobs(
+    problem: str,
+    smoke: bool,
+    workers: int,
+    optimizer: str = "paired-dfo",
+    *,
+    vrptw_init: str = "cold",
+) -> list[Job]:
+    construction = {"tsp": "tsp", "cvrp": "cvrp_empty", "vrptw": "cvrptw_empty"}[problem]
+    if vrptw_init not in ("cold", "historical"):
+        raise ValueError(f"Unknown VRPTW initialization {vrptw_init!r}")
     if optimizer not in OPTIMIZERS:
         raise ValueError(f"Unknown XCO optimizer {optimizer!r}")
     # Match the number of scored constructions, not the number of distinct cases.
@@ -51,14 +60,29 @@ def jobs(problem: str, smoke: bool, workers: int, optimizer: str = "paired-dfo")
                         ),
                     )
                 )
+        elif problem == "vrptw":
+            # Both arms have two leaves. Same bootstrap and same coefficient budget.
+            steps = (1 if smoke else 150) * (4 if optimizer == "paired-dfo" else 1)
+            for method, width in [("full", 39), ("no_impact", 32)]:
+                result.append(
+                    Job(
+                        method,
+                        seed,
+                        construction,
+                        dict(
+                            optimizer=optimizer,
+                            workers=workers,
+                            steps=steps,
+                            width=width,
+                            cold_start=vrptw_init == "cold",
+                            distribution="solomon",
+                            adaptive=False,
+                        ),
+                    )
+                )
         else:
-            if problem == "tsp":
-                names = xco.TSPInsertion.concept_names
-                ablation = ("no_regret", [name for name in names if name != "regret"])
-            else:
-                names = xco.CVRPTW.concept_names
-                # The time feasibility filter stays in force in both arms.
-                ablation = ("no_time_scores", xco.CVRP.concept_names)
+            names = xco.TSPInsertion.concept_names
+            ablation = ("no_regret", [name for name in names if name != "regret"])
             for method, columns in [("full", names), ablation]:
                 result.append(
                     Job(
@@ -102,6 +126,8 @@ def train(job: Job, folder: Path) -> None:
     start = perf_counter()
     if job.construction == "cvrp_empty":
         model = xco.train_insertion(seed=job.seed, **job.parameters)
+    elif job.construction == "cvrptw_empty":
+        model = xco.train_vrptw(seed=job.seed, **job.parameters)
     else:
         model = xco.train(job.construction, seed=job.seed, **job.parameters)
     elapsed = perf_counter() - start

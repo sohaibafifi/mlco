@@ -27,6 +27,8 @@ def initialize(
     sources = [ROOT / "uv.lock", package / "pyproject.toml", panels.REFERENCES, HERE / "run.sh"]
     sources.extend(package.glob("src/xco/**/*.py"))
     sources.extend(HERE.glob("*.py"))
+    if problem == "vrptw" and any(j.parameters.get("cold_start") is False for j in jobs):
+        sources.append(package / "src/xco/vrptw_starts.json")
     sources.extend(
         p for p in (package / "native").iterdir() if p.suffix in {".cpp", ".hpp", ".txt", ".toml"}
     )
@@ -78,7 +80,7 @@ def run(args: argparse.Namespace) -> None:
             if args.stage == "fetch":
                 continue
             cases += panels.synthetic(problem, 2 if smoke else 128)
-        jobs = study.jobs(problem, smoke, args.workers, args.optimizer)
+        jobs = study.jobs(problem, smoke, args.workers, args.optimizer, vrptw_init=args.vrptw_init)
         root = (args.out or DEFAULT / args.optimizer / args.profile) / problem
         initialize(root, problem, smoke, not args.synthetic_only, jobs)
         if args.stage in ("train", "all"):
@@ -97,6 +99,12 @@ def run(args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", choices=("smoke", "paper"))
+    parser.add_argument(
+        "--vrptw-init",
+        choices=("cold", "historical"),
+        default="cold",
+        help="Start from zeros or reproduce the archived seed-specific warm starts.",
+    )
     parser.add_argument("--optimizer", choices=OPTIMIZERS, default="paired-dfo")
     parser.add_argument(
         "--stage", choices=("fetch", "train", "infer", "report", "all"), default="all"
@@ -105,7 +113,7 @@ def main(argv: list[str] | None = None) -> None:
         "--problems", nargs="+", choices=list(panels.PANELS), default=list(panels.PANELS)
     )
     parser.add_argument(
-        "--workers", type=int, default=5, help="CPU threads for the CVRP training kernel."
+        "--workers", type=int, default=5, help="CPU threads for CVRP and VRPTW training."
     )
     parser.add_argument(
         "--out",
