@@ -187,7 +187,7 @@ def test_interpret_reports_both_rules_and_rejects_even_cost_preserving_changes(
     main(args)
     root = tmp_path / "tsp"
     plan = json.loads((root / "manifest.json").read_text())["plan"]
-    assert plan["inference_starts"] == 1 and not plan["post_search"]
+    assert plan["inference_starts"] == 1
     with (root / "interpretability_by_seed.csv").open() as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == 4 and {r["method"] for r in rows} == {"full", "no_regret"}

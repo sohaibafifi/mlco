@@ -5,9 +5,8 @@ uses one start and returns the route state it constructed. The validator checks
 that state. It never changes it. There is no post-search, route repair,
 augmentation or best-of-several selection. A fleet violation stays in the results.
 
-`post_search: false` in the run manifest records this protocol. It is not a
-solver option. CVRP and VRPTW choose the customer, route and position in one
-move. They never construct a giant tour or use Prins’ Split to partition it.
+CVRP and VRPTW choose the customer, route and position in one move. They never
+construct a giant tour or use Prins’ Split to partition it.
 
 A **decision-tree split** is a question in the scoring model, for example, “Does this move
 open a new route?” A yes or no answer selects which linear formula scores the

@@ -46,7 +46,6 @@ def initialize(
         objective="fleet_then_distance" if problem == "vrptw" else "distance",
         training_starts=1,
         inference_starts=1,
-        post_search=False,
         jobs=[asdict(job) for job in jobs],
         sources={str(path.relative_to(ROOT)): study.digest(path) for path in sorted(sources)},
         environment={p: version(p) for p in dependencies},
