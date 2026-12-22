@@ -28,7 +28,7 @@ jobs:
         run: >-
           uv sync --frozen --all-packages --python ${{ matrix.python }}
           --extra jax --extra gnn --extra mamba --extra cp
-          --extra report --extra analysis --extra experiments
+          --extra report --extra analysis --extra experiments --extra train
       - name: Check package versions
         run: uv run --no-sync python scripts/version.py --check
       - run: uv run --no-sync ruff check packages scripts
@@ -56,7 +56,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.11", "3.12"]
-        profile: [minimal, cli, report, full]
+        profile: [minimal, cli, report, full, xco]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

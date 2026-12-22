@@ -5,8 +5,10 @@ checkout separate. Bring fixes and research changes here as small commits after
 reviewing their diff and running the relevant tests. Avoid copying whole research
 branches into the release repository.
 
-The repository is a uv workspace. Its ten packages share the `neuro_co` namespace
-and can be installed independently. The root is not an installable distribution.
+The repository is a uv workspace. Ten packages share the `neuro_co` namespace.
+The standalone `xco` distribution uses its own namespace and command. Install
+it alone with `uv sync --package xco --no-dev` or add `--extra train` for
+imitation learning and model trees. The root is not an installable distribution.
 Keep generic environment/state interfaces, models, algorithms, and training in
 `neuro-co-core`. Concrete environments, their states and generators, problem
 concepts, and classical solver adapters belong in `neuro-co-problems`. Problem
@@ -58,8 +60,10 @@ On systems without Make, run the commands in the Makefile directly.
 
 `make wheel-smoke` additionally installs the built wheels into fresh temporary
 environments outside the checkout. It checks minimal `core+problems`, CLI, and
-CLI reporting profiles, plus a full profile installing all ten distributions
-and the classical solver extra. All profiles exercise the solve API; command
+CLI reporting profiles, plus a full profile installing all ten `neuro-co-*`
+distributions and the classical solver extra. The separate `xco` profile
+checks that training and solving work without Torch, scikit-learn or `neuro_co`.
+All profiles exercise the solve API; command
 profiles also inspect the bundled catalogue, export heuristic and neural solutions,
 and run and resume a paired benchmark. The full profile checks
 the OR-Tools and PyVRP adapters. The reporting profile executes the complete CPU

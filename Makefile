@@ -7,7 +7,7 @@ RUN = $(UV) run --no-sync
 setup:
 	$(UV) sync --frozen --all-packages --group dev --python $(PYTHON) \
 		--extra jax --extra gnn --extra mamba --extra cp \
-		--extra report --extra analysis --extra experiments
+		--extra report --extra analysis --extra experiments --extra train
 
 check: versions lint typecheck test docs build
 

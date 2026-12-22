@@ -73,6 +73,7 @@ time budgets and resumption. Pretrained checkpoint packs are documented in
 | [dual](packages/neuro-co-dual/README.md) | Multiplier-based cost shaping and policy conditioning |
 | [problems](packages/neuro-co-problems/README.md) | Torch/JAX environments, problem concepts, and optional classical solvers |
 | [xai](packages/neuro-co-xai/README.md) | Convenience imports for the explanation packages |
+| [xco](packages/xco/README.md) | Standalone explainable routing rules, training and CPU inference |
 
 [Documentation](docs/index.md) covers usage and development.
 The code is licensed under [MIT](LICENSE).

@@ -74,7 +74,7 @@ ignore = ["E501", "B008", "N806", "N812", "N803"]
 "packages/neuro-co-problems/src/**/env.py" = ["F722", "F821"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["neuro_co"]
+known-first-party = ["neuro_co", "xco"]
 
 [tool.pyright]
 pythonVersion = "3.11"

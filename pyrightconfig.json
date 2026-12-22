@@ -14,7 +14,8 @@
     "packages/neuro-co-probe/src",
     "packages/neuro-co-problems/src",
     "packages/neuro-co-scale/src",
-    "packages/neuro-co-xai/src"
+    "packages/neuro-co-xai/src",
+    "packages/xco/src"
   ],
   "include": [
     "packages"

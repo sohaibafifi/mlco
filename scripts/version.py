@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ("aet", "attr", "cax", "cli", "core", "dual", "probe", "problems", "scale", "xai")
+DISTRIBUTIONS = {f"neuro-co-{package}" for package in PACKAGES} | {"xco"}
 RUNTIME_MODULES = ("aet", "attr", "cax", "cli", "dual", "probe", "xai")
 VERSION = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 INTERNAL = re.compile(r"(neuro-co-[a-z]+)(\[[a-z0-9,-]+\])?(.*)")
@@ -36,10 +37,9 @@ def replace_once(text: str, pattern: str, replacement: str, path: Path) -> str:
 
 def plan(target: str | None = None) -> tuple[str, dict[Path, str]]:
     """Validate every current field before returning any edits."""
-    names = {f"neuro-co-{package}" for package in PACKAGES}
     manifests = sorted((ROOT / "packages").glob("*/pyproject.toml"))
-    if {path.parent.name for path in manifests} != names:
-        raise ValueError("The package list changed; update PACKAGES in scripts/version.py")
+    if {path.parent.name for path in manifests} != DISTRIBUTIONS:
+        raise ValueError("The package list changed; update DISTRIBUTIONS in scripts/version.py")
     current = tomllib.loads(manifests[0].read_text())["project"]["version"]
     expected_bounds = bounds(current)
     new_version = target or current
@@ -61,7 +61,7 @@ def plan(target: str | None = None) -> tuple[str, dict[Path, str]]:
             if match is None:
                 continue
             name, extras, specifier = match.groups()
-            if name not in names or specifier != expected_bounds:
+            if name not in DISTRIBUTIONS or specifier != expected_bounds:
                 raise ValueError(f"Unexpected internal dependency in {path}: {dependency}")
             replacement = f"{name}{extras or ''}{new_bounds}"
             if f'"{dependency}"' not in updated:
@@ -88,9 +88,12 @@ def plan(target: str | None = None) -> tuple[str, dict[Path, str]]:
 
 def check_lock(version: str) -> None:
     lock = tomllib.loads((ROOT / "uv.lock").read_text())
-    names = {f"neuro-co-{package}" for package in PACKAGES}
-    locked = {package["name"]: package for package in lock["package"] if package["name"] in names}
-    if set(locked) != names or any(package["version"] != version for package in locked.values()):
+    locked = {
+        package["name"]: package for package in lock["package"] if package["name"] in DISTRIBUTIONS
+    }
+    if set(locked) != DISTRIBUTIONS or any(
+        package["version"] != version for package in locked.values()
+    ):
         raise ValueError("Workspace versions in uv.lock differ; run uv lock")
 
 
@@ -104,7 +107,9 @@ def main() -> int:
         current, edits = plan(args.version)
         if args.check:
             check_lock(current)
-            print(f"Version {current}: all 10 packages, runtime strings, citation and lock agree.")
+            print(
+                f"Version {current}: all {len(DISTRIBUTIONS)} packages, runtime strings, citation and lock agree."
+            )
             return 0
         if shutil.which("uv") is None:
             raise ValueError("Install uv before changing the version")

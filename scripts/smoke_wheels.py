@@ -14,11 +14,27 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = {
+    "xco": ("xco",),
     "minimal": ("core", "problems"),
     "cli": ("core", "problems", "attr", "probe", "cli"),
     "report": ("core", "problems", "attr", "probe", "cli"),
     "full": ("core", "problems", "attr", "probe", "cli", "aet", "scale", "cax", "dual", "xai"),
 }
+
+XCO_SMOKE = """
+from importlib.util import find_spec
+from pathlib import Path
+import sys
+import xco
+
+assert Path(xco.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+for optional in ('neuro_co', 'torch', 'sklearn'):
+    assert find_spec(optional) is None, optional
+model = xco.train('tsp', size=5, concepts=['delta'], instances=3, iters=1)
+xco.save_rule('rule.json', 'tsp', model)
+solution = xco.solve({'problem':'tsp', 'coords':[[0,0],[1,0],[1,1],[0,1]]}, 'rule.json')
+assert sorted(solution.routes[0]) == [1,2,3]
+"""
 
 IMPORT_SMOKE = """
 import importlib
@@ -70,7 +86,8 @@ def check_profile(dist: Path, profile: str, python: str, *, offline: bool = Fals
     packages = PROFILES[profile]
     requirements = []
     for package in packages:
-        wheels = sorted(dist.glob(f"neuro_co_{package}-*.whl"))
+        name = "xco" if package == "xco" else f"neuro-co-{package}"
+        wheels = sorted(dist.glob(f"{name.replace('-', '_')}-*.whl"))
         if len(wheels) != 1:
             raise ValueError(f"Expected exactly one {package} wheel in {dist}, found {len(wheels)}")
         wheel = wheels[0]
@@ -81,7 +98,7 @@ def check_profile(dist: Path, profile: str, python: str, *, offline: bool = Fals
             if package == "problems" and profile == "full"
             else ""
         )
-        requirements.append(f"neuro-co-{package}{extras} @ {wheel.as_uri()}")
+        requirements.append(f"{name}{extras} @ {wheel.as_uri()}")
 
     env = os.environ.copy()
     for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"):
@@ -99,13 +116,17 @@ def check_profile(dist: Path, profile: str, python: str, *, offline: bool = Fals
         if offline:
             command.insert(1, "--offline")
         subprocess.run(command, cwd=work, env=env, check=True)
+        smoke = XCO_SMOKE if profile == "xco" else IMPORT_SMOKE
         subprocess.run(
-            [str(executable), "-I", "-c", IMPORT_SMOKE, *packages],
+            [str(executable), "-I", "-c", smoke, *packages],
             cwd=work,
             env=env,
             check=True,
         )
-        if profile != "minimal":
+        if profile == "xco":
+            xco = executable.parent / ("xco.exe" if os.name == "nt" else "xco")
+            subprocess.run([str(xco), "--help"], cwd=work, env=env, check=True)
+        elif profile != "minimal":
             neuroco = executable.parent / ("neuroco.exe" if os.name == "nt" else "neuroco")
             subprocess.run([str(neuroco), "--help"], cwd=work, env=env, check=True)
             info = subprocess.check_output(
