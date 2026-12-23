@@ -42,7 +42,7 @@ def routing_policy(instance: Instance, rule: Rule, *, stable_ranks: bool = False
     if isinstance(instance, TSPInstance) and issubclass(constructor, TSP):
         problem = constructor(n)
         if isinstance(problem, TSPInsertion):
-            problem.stable_ranks = stable_ranks
+            problem.stable_ranks = stable_ranks or problem.stable_ranks
     elif (
         not isinstance(instance, TSPInstance)
         and issubclass(constructor, CVRP)

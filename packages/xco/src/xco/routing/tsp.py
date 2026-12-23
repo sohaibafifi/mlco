@@ -140,6 +140,7 @@ class TSPInsertion(TSP):
     # The archived Python protocol used NumPy's default sort. Replay the native
     # kernel with equal insertion costs ordered by edge position instead.
     stable_ranks = False
+    impact = False
 
     concept_names: ClassVar[list[str]] = [
         "delta",  # insertion cost (d(i,k)+d(k,j)-d(i,j)) / scale
@@ -197,7 +198,7 @@ class TSPInsertion(TSP):
         cross = crossings(inst.xy, np.column_stack([t[e], k]), edges) + crossings(
             inst.xy, np.column_stack([k, nx[e]]), edges
         )
-        return np.column_stack(
+        base = np.column_stack(
             [
                 delta / scale,
                 (delta - M.min()) / scale,
@@ -216,6 +217,13 @@ class TSPInsertion(TSP):
                 np.full(len(A), L / n),
             ]
         )
+
+        if self.impact:
+            nearest = np.minimum(D[t[e], k], D[k, nx[e]])
+            sharpness = np.divide(delta, nearest, where=nearest > 0, out=np.zeros_like(delta))
+            damage = _displacement(D, U, t, nx, M, S)
+            return np.column_stack((base, sharpness, damage[r, e] / scale))
+        return base
 
     def baseline(self, inst: TSPInstance) -> list[int]:
         """Farthest insertion: farthest city from the tour, inserted at its cheapest edge."""
@@ -261,3 +269,33 @@ class TSPInsertion(TSP):
             if np.all(np.diff(p) > 0):  # tour follows the cycle in this direction
                 mask |= np.searchsorted(np.append(p, n), q) - 1 == A[:, 1]
         return mask
+
+
+def _displacement(D, left, tails, heads, costs, ordered):
+    """Worst increase in another city's minimum insertion cost, per (city, edge)."""
+    # Column j is affected only by replacing its cheapest edge. If two edges
+    # tie, its second choice remains equally cheap. A city cannot harm itself.
+    preferred = costs.argmin(axis=1)
+    a, b = tails[preferred], heads[preferred]
+    k = left[:, None]
+    next_cost = np.minimum(
+        D[a, left] + D[left, k] - D[a, k],
+        D[k, left] + D[left, b] - D[k, b],
+    )
+    change = np.minimum(next_cost, ordered[:, 1]) - ordered[:, 0]
+    np.fill_diagonal(change, 0)
+    damage = np.zeros_like(costs)
+    np.maximum.at(damage, (np.arange(len(left))[:, None], preferred), change)
+    return damage
+
+
+class TSPImpact(TSPInsertion):
+    """Direct insertion with local detour shape and competition for tour edges."""
+
+    concept_names: ClassVar[list[str]] = [
+        *TSPInsertion.concept_names,
+        "sharpness",
+        "max_displacement",
+    ]
+    impact = True
+    stable_ranks = True

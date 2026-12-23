@@ -38,6 +38,7 @@ class Rule {
   Problem problem;
   std::vector<double> tree;
   bool probability;
+  bool tsp_impact = false;
   Rule() = default;
 
 public:

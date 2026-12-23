@@ -20,7 +20,7 @@ from .models import Split
 from .optim import OPTIMIZERS, POPULATION, cma_mean, cma_strategy, normalized_gap
 from .rule import Rule
 from .train import _loss
-from .tree_data import TASKS, Evaluator, Task
+from .tree_data import TASKS, TSP_IMPACT, Evaluator, Task
 from .vrptw import _advantage
 
 # One block = 64 paired directions or 16 candidates on eight cases.
@@ -43,7 +43,19 @@ def _start(task: Task, arm: str) -> Rule:
     rows = np.zeros((1 if arm == "linear" else 2, len(names) + 1))
     if len(rows) == 2:
         rule.root = Split(names.index(task.context), 0.5, 0, 1)
-    if arm != "zero":
+    if task.construction == "tsp_impact":
+        prior = dict(
+            regret=3.0,
+            on_hull=5.0,
+            edge_excess=-5.0,
+            crossings=-4.0,
+            tour_dist=0.15,
+            sharpness=-0.6,
+            max_displacement=-2.4,
+        )
+        for name, value in prior.items():
+            rows[:, names.index(name)] = value
+    elif arm != "zero":
         tour = task.construction == "tsp"
         rows[:, names.index("delta")] = -2
         rows[:, names.index("tour_dist" if tour else "depot_dist")] = 3
@@ -238,7 +250,7 @@ def _fit(
     screen: Screen,
     trace: list[dict] | None,
 ) -> Rule:
-    task = TASKS[problem]
+    task = TSP_IMPACT if problem == "tsp" and arm == "impact" else TASKS[problem]
     parent = _start(task, arm)
     first = Evaluator(task, parent.names, workers)
     warmup = updates // 2
@@ -294,7 +306,12 @@ def train_tree(
     trace: list[dict] | None = None,
 ) -> Rule:
     """Train from geometry. Budget counts coefficient fitting; trace also records screening."""
-    if problem not in TASKS or arm not in arms(problem) or optimizer not in OPTIMIZERS:
+    impact = problem == "tsp" and arm == "impact"
+    if (
+        problem not in TASKS
+        or (not impact and arm not in arms(problem))
+        or optimizer not in OPTIMIZERS
+    ):
         raise ValueError("Unknown problem, study arm or optimizer")
     if budget not in (SMOKE_BUDGET, BUDGET) or seed < 0 or not 1 <= workers <= 128:
         raise ValueError("Expected a study budget, nonnegative seed and 1 to 128 workers")

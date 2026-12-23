@@ -62,7 +62,7 @@ synthetic size. Skip the `confirm` stage for studies excluding CVRP.
 
 ## One training loop
 
-[Paired DFO: exact update, citations and BibTeX](DFO.md)
+[Paired DFO: exact update, citations and BibTeX](DFO.md) · [Separate TSP impact experiment](TSP_IMPACT.md)
 
 `xco.train_tree` fits a binary model tree with affine leaves. Each task uses
 its own concepts, feasible actions and synthetic generator. The same code fits

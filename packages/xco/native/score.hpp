@@ -17,7 +17,7 @@ struct Scorer {
     node = tree;
     while (node[0] >= 0) {
       int feature = int(node[0]);
-      if constexpr (Width > 13) {
+      if constexpr (Width >= 15) {
         if (feature == 13 && x[13] < 0) x[13] = flexibility();
       }
       node = tree + (Width + 2) * int(node[2 + (float(x[feature]) > node[1])]);
@@ -25,7 +25,7 @@ struct Scorer {
     const double *t = node + 1;
     double score = t[Width];
     for (int c = 0; c < Width; ++c) {
-      if constexpr (Width > 13) {
+      if constexpr (Width >= 15) {
         if (c == 13 && x[13] < 0) {
           // Flexibility is in [0,1]. Preserve summation order for the bound,
           // and keep ties for the normal deterministic tie-breaking below.

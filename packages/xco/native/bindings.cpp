@@ -165,8 +165,12 @@ py::tuple evaluate_tsp(Array distances, Array xy, Array hull, Array trees, int w
   const bool paired = trees.ndim() == 4;
   require(trees.ndim() == 3 || (paired && trees.shape(1) == batch), "Invalid tree batch");
   const Index count = trees.shape(0), nodes = trees.shape(trees.ndim() - 2);
-  constexpr Index width = xco::tsp::Width + 2;
-  require(count > 0 && nodes > 0 && trees.shape(trees.ndim() - 1) == width, "Invalid TSP tree");
+  const Index width = trees.shape(trees.ndim() - 1);
+  require(count > 0 && nodes > 0 &&
+              (width == xco::tsp::Width + 2 || width == xco::tsp::ImpactWidth + 2),
+          "Invalid TSP tree");
+  auto solve = width == xco::tsp::Width + 2 ? xco::tsp::run<xco::tsp::Width>
+                                            : xco::tsp::run<xco::tsp::ImpactWidth>;
   validate_trees(trees, nodes, width);
   const auto *D = distances.data(), *coords = xy.data(), *flags = hull.data(),
              *rules = trees.data();
@@ -190,9 +194,8 @@ py::tuple evaluate_tsp(Array distances, Array xy, Array hull, Array trees, int w
     xco::tsp::Workspace workspace(static_cast<int>(n));
     for (Index i = lane; i < tasks; i += lanes) {
       const Index item = i % batch, tree = paired ? i : i / batch;
-      cost[i] =
-          xco::tsp::run(static_cast<int>(n), D + item * n * n, coords + item * n * 2,
-                        flags + item * n, {rules + tree * nodes * width}, out + i * n, workspace);
+      cost[i] = solve(static_cast<int>(n), D + item * n * n, coords + item * n * 2,
+                      flags + item * n, {rules + tree * nodes * width}, out + i * n, workspace);
     }
   });
   return py::make_tuple(costs, tours);

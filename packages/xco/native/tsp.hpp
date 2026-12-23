@@ -15,12 +15,17 @@ struct Workspace {
   Matrix<double> delta;
   std::vector<int> order, rank;
   std::vector<char> used;
-  explicit Workspace(int n) : crossing(n), delta(n), order(n), rank(n), used(n) {}
+  std::vector<int> preferred;
+  std::vector<double> runner_up, damage;
+  explicit Workspace(int n)
+      : crossing(n), delta(n), order(n), rank(n), used(n), preferred(n), runner_up(n), damage(n) {}
 };
 constexpr int Width = 12;
+constexpr int ImpactWidth = Width + 2;
 
 // Score the same (unvisited city, cycle edge) pairs as TSPInsertion.
 // A crossing count changes only on the edge removed and the two edges inserted.
+template <int Features>
 inline double run(int n, const double *D, const double *xy, const double *hull, Scorer scorer,
                   int *tour, Workspace &work) {
   using namespace std;
@@ -53,10 +58,22 @@ inline double run(int n, const double *D, const double *xy, const double *hull, 
     double smallest = inf;
     for (int k = 1; k < n; ++k) {
       if (used[k]) continue;
+      double cheapest = inf;
+      if constexpr (Features == ImpactWidth) work.runner_up[k] = inf;
       for (int e = 0; e < m; ++e) {
         int a = tour[e], b = tour[(e + 1) % m];
         delta[k][e] = dist(a, k) + dist(k, b) - dist(a, b);
         smallest = min(smallest, delta[k][e]);
+        if constexpr (Features == ImpactWidth) {
+          double cost = delta[k][e];
+          if (cost < cheapest) {
+            work.preferred[k] = e;
+            work.runner_up[k] = cheapest;
+            cheapest = cost;
+          } else {
+            work.runner_up[k] = min(work.runner_up[k], cost);
+          }
+        }
       }
     }
     int city = -1, edge = -1;
@@ -76,22 +93,39 @@ inline double run(int n, const double *D, const double *xy, const double *hull, 
       for (int j = 1; j < n; ++j)
         if (!used[j] && j != k) iso = min(iso, dist(k, j));
       if (iso == inf) iso = 0;
+      if constexpr (Features == ImpactWidth) {
+        // Only a city losing its cheapest edge can be displaced. Its next
+        // option is either the runner-up or one of the two proposed edges.
+        fill_n(work.damage.begin(), m, 0.);
+        for (int j = 1; j < n; ++j) {
+          if (used[j] || j == k) continue;
+          int e = work.preferred[j], a = tour[e], b = tour[(e + 1) % m];
+          double alternate = min({work.runner_up[j], dist(a, j) + dist(j, k) - dist(a, k),
+                                  dist(k, j) + dist(j, b) - dist(k, b)});
+          work.damage[e] = max(work.damage[e], alternate - delta[j][e]);
+        }
+      }
       const double first = delta[k][order[0]], regret = delta[k][order[1]] - first;
       for (int e = 0; e < (m == 2 ? 1 : m); ++e) {
         int a = tour[e], b = tour[(e + 1) % m];
         double de = delta[k][e];
-        double x[Width] = {de / scale,
-                           (de - smallest) / scale,
-                           double(rank[e]),
-                           (de - first) / scale,
-                           regret / scale,
-                           near / scale,
-                           iso / scale,
-                           dist(a, b) / scale,
-                           min(dist(k, a), dist(k, b)) / scale,
-                           double(min(10, crossing[k][a] + crossing[k][b])),
-                           hull[k],
-                           double(m) / n};
+        double x[Features] = {de / scale,
+                              (de - smallest) / scale,
+                              double(rank[e]),
+                              (de - first) / scale,
+                              regret / scale,
+                              near / scale,
+                              iso / scale,
+                              dist(a, b) / scale,
+                              min(dist(k, a), dist(k, b)) / scale,
+                              double(min(10, crossing[k][a] + crossing[k][b])),
+                              hull[k],
+                              double(m) / n};
+        if constexpr (Features == ImpactWidth) {
+          double leg = min(dist(k, a), dist(k, b));
+          x[12] = leg > 0 ? de / leg : 0.;
+          x[13] = work.damage[e] / scale;
+        }
         const double *node;
         double score = scorer(x, best, [] { return 0.; }, node);
         double secondary = x[5] * 1e6 - x[0];

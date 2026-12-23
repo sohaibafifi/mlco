@@ -96,7 +96,8 @@ Solution Rule::solve(const Instance &x) const {
   if (problem == Problem::TSP) {
     Route tour(n);
     tsp::Workspace work(n);
-    tsp::run(n, x.D.data(), x.xy.data(), x.hull.data(), score, tour.data(), work);
+    auto solve = tsp_impact ? tsp::run<tsp::ImpactWidth> : tsp::run<tsp::Width>;
+    solve(n, x.D.data(), x.xy.data(), x.hull.data(), score, tour.data(), work);
     return x.validate({Route(tour.begin() + 1, tour.end())});
   }
   vector<int> out(2 * n);

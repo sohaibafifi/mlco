@@ -31,6 +31,7 @@ build/xco/xco-native packages/xco/examples/cvrp50.json --baseline cw
 | JSON problem | Rule construction | Native concepts | `--baseline` choices |
 |---|---|---:|---|
 | `tsp` | `tsp` | 12 | `farthest`, `regret` |
+| `tsp` | [`tsp_impact`](../paper/TSP_IMPACT.md) | 14 | `farthest`, `regret` |
 | `cvrp` | `cvrp_empty` | 21 | `farthest`, `regret`, `cw`, `generalized` |
 | `cvrptw` | `cvrptw_empty` | 39 | `farthest`, `regret`, `regret3` |
 

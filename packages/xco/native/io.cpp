@@ -81,18 +81,20 @@ Rule Rule::parse(const string &text) try {
   if (data.at("schema") != "neuro-co-xco/v1") throw invalid_argument("Invalid XCO rule schema");
   Rule result;
   const auto &problem = data.at("construction");
-  if (problem == "tsp")
+  result.tsp_impact = problem == "tsp_impact";
+  if (problem == "tsp" || result.tsp_impact)
     result.problem = Problem::TSP;
   else if (problem == "cvrp_empty")
     result.problem = Problem::CVRP;
   else if (problem == "cvrptw_empty")
     result.problem = Problem::VRPTW;
   else
-    throw invalid_argument("Native inference requires tsp, cvrp_empty or cvrptw_empty");
+    throw invalid_argument("Native inference requires tsp, tsp_impact, cvrp_empty or cvrptw_empty");
   result.probability = data.at("scoring") == "probability";
   if (!result.probability && data.at("scoring") != "logit")
     throw invalid_argument("Invalid rule scoring");
-  const auto names = concepts(result.problem);
+  auto names = concepts(result.problem);
+  if (result.tsp_impact) names.insert(names.end(), {"sharpness", "max_displacement"});
   const size_t width = names.size() + 2;
   const auto &selected = data.at("concepts");
   if (!selected.is_array() || selected.empty()) throw invalid_argument("Missing concepts");
@@ -150,8 +152,14 @@ Instance Instance::parse(const string &text) try {
   if (!coords.is_array() || !indexable(coords.size()))
     throw invalid_argument("Invalid number of coordinates");
   for (auto it = data.begin(); it != data.end(); ++it) {
-    static const set<string> keys{"problem", "coords", "demand", "capacity", "time_windows",
-                                  "service_time", "distance_convention", "cost_matrix"};
+    static const set<string> keys{"problem",
+                                  "coords",
+                                  "demand",
+                                  "capacity",
+                                  "time_windows",
+                                  "service_time",
+                                  "distance_convention",
+                                  "cost_matrix"};
     if (!keys.count(it.key())) throw invalid_argument("Unknown instance field: " + it.key());
   }
   int n = int(coords.size());

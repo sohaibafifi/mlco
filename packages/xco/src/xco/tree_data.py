@@ -10,7 +10,7 @@ from scipy.spatial import ConvexHull
 
 from . import vrptw_data
 from .insertion import _BASE, _FIXED_OPENING, _SCALES
-from .routing import CVRPEmpty, CVRPInstance, TSPInsertion, TSPInstance
+from .routing import CVRPEmpty, CVRPInstance, TSPImpact, TSPInsertion, TSPInstance
 from .routing.time_insertion import IMPACT
 from .vrptw import _OPENING, _SLOPES, COLUMNS
 
@@ -43,7 +43,7 @@ class Task:
 
     @property
     def context(self) -> str:
-        return "progress" if self.construction == "tsp" else "new_route"
+        return "progress" if self.construction in ("tsp", "tsp_impact") else "new_route"
 
     @property
     def base_names(self) -> list[str]:
@@ -97,7 +97,7 @@ class Task:
         """Same distributions, as Python instances for observing proposed moves."""
         if self.construction == "cvrptw_empty":
             return vrptw_data.solomon_instances(key, count)
-        if self.construction == "tsp":
+        if self.construction in ("tsp", "tsp_impact"):
             d, xy, hull = self.sample(key, count)
             assert isinstance(hull, np.ndarray)
             return [TSPInstance(xy[i], d[i], hull[i]) for i in range(count)]
@@ -119,6 +119,16 @@ TASKS = {
         "cvrptw_empty", tuple(COLUMNS), tuple(_SLOPES), "no_impact", IMPACT, frozenset(_OPENING)
     ),
 }
+
+
+# An opt-in TSP experiment. It does not change the three frozen paper tasks.
+TSP_IMPACT = Task(
+    "tsp_impact",
+    tuple(TSPImpact.concept_names),
+    (0.16, 0.12, 0.10, 0.55, 0.75, 0.25, 0.15, 0.12, 0.25, 0.7, 0.75, 0.15, 0.45, 0.6, 0.25),
+    "no_impact",
+    (),
+)
 
 
 class Evaluator:
@@ -166,7 +176,7 @@ class Evaluator:
         else:
             decode = (
                 self.native.evaluate_tsp
-                if self.task.construction == "tsp"
+                if self.task.construction in ("tsp", "tsp_impact")
                 else self.native.evaluate
             )
             distances, _ = decode(*args)
