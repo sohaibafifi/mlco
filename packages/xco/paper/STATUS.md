@@ -65,3 +65,10 @@ not guaranteed. Compare distance on common feasible cases only.
 python3 packages/xco/paper/status.py
 cat outputs/xco-paper/residual-v2/paper/both/RESULTS.md
 ```
+
+### Separate TSP study
+
+[Impact scoring and training distributions](TSP_IMPACT.md) compares the
+12-concept reference with two 14-concept trees, their common untrained prior,
+Farthest and Regret. Run `bash packages/xco/paper/run.sh tsp-impact paper`.
+The study has its own output directory and does not enter the totals above.

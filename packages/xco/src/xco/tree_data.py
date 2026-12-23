@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import import_module
 
 import numpy as np
@@ -25,6 +25,26 @@ def _uniform(key: list[int], count: int, n: int):
     return xy, distances, rng
 
 
+def _mixed_tsp(key: list[int], count: int) -> np.ndarray:
+    """Interleave uniform, clustered and near-collinear 50-city training cases."""
+    rng = np.random.default_rng(key)
+    xy = rng.random((count, 50, 2))
+    # Keep every third uniform instance identical to the impact-only experiment.
+    clusters = xy[1::3]
+    m = len(clusters)
+    centers = rng.random((m, 5, 2))
+    group = rng.integers(5, size=(m, 50))
+    radius = np.exp(rng.uniform(np.log(0.01), np.log(0.08), size=(m, 1, 1)))
+    clusters[:] = centers[np.arange(m)[:, None], group] + radius * rng.normal(size=clusters.shape)
+    # Points on five parallel lines with small, continuous transverse jitter.
+    transverse = xy[2::3, :, 0]
+    jitter = rng.uniform(0.0005, 0.01, size=(len(transverse), 1))
+    transverse[:] = rng.integers(5, size=transverse.shape) / 4 + jitter * rng.normal(
+        size=transverse.shape
+    )
+    return xy
+
+
 def _capacitated(key: list[int], count: int):
     xy, d, rng = _uniform(key, count, 51)
     demand = rng.integers(1, 10, (count, 51)).astype(float)
@@ -40,6 +60,7 @@ class Task:
     ablation: str
     omit: tuple[str, ...]
     opening_constants: frozenset[str] = frozenset()
+    mixed_tsp: bool = False
 
     @property
     def context(self) -> str:
@@ -86,8 +107,12 @@ class Task:
             return vrptw_data.sample("solomon", key, count)
         if self.construction == "cvrp_empty":
             return _capacitated(key, count)[1:]
-        xy, d, _ = _uniform(key, count, 50)
-        # Continuous uniform training points are in general position almost surely.
+        if self.mixed_tsp:
+            xy = _mixed_tsp(key, count)
+            d = np.linalg.norm(xy[:, :, None, :] - xy[:, None, :, :], axis=-1)
+        else:
+            xy, d, _ = _uniform(key, count, 50)
+        # Continuous training points are in general position almost surely.
         hull = np.zeros((count, 50))
         for i, points in enumerate(xy):
             hull[i, ConvexHull(points).vertices] = 1
@@ -129,6 +154,8 @@ TSP_IMPACT = Task(
     "no_impact",
     (),
 )
+
+TSP_EXPERIMENTS = {"impact": TSP_IMPACT, "impact_mixed": replace(TSP_IMPACT, mixed_tsp=True)}
 
 
 class Evaluator:

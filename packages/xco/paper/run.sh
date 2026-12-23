@@ -7,4 +7,8 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM
 uv sync --frozen --package xco --extra cma --no-dev --python 3.12 --inexact
 python="$UV_PROJECT_ENVIRONMENT/bin/python"
 uv pip install --no-deps --python "$python" ./packages/xco/native
+if [[ "${1:-}" == tsp-impact ]]; then
+    shift
+    exec "$python" -m packages.xco.paper.tsp_impact "$@"
+fi
 exec "$python" -m packages.xco.paper "$@"

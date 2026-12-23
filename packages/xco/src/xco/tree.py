@@ -20,7 +20,7 @@ from .models import Split
 from .optim import OPTIMIZERS, POPULATION, cma_mean, cma_strategy, normalized_gap
 from .rule import Rule
 from .train import _loss
-from .tree_data import TASKS, TSP_IMPACT, Evaluator, Task
+from .tree_data import TASKS, TSP_EXPERIMENTS, Evaluator, Task
 from .vrptw import _advantage
 
 # One block = 64 paired directions or 16 candidates on eight cases.
@@ -250,7 +250,9 @@ def _fit(
     screen: Screen,
     trace: list[dict] | None,
 ) -> Rule:
-    task = TSP_IMPACT if problem == "tsp" and arm == "impact" else TASKS[problem]
+    task = TASKS[problem]
+    if problem == "tsp":
+        task = TSP_EXPERIMENTS.get(arm, task)
     parent = _start(task, arm)
     first = Evaluator(task, parent.names, workers)
     warmup = updates // 2
@@ -306,7 +308,7 @@ def train_tree(
     trace: list[dict] | None = None,
 ) -> Rule:
     """Train from geometry. Budget counts coefficient fitting; trace also records screening."""
-    impact = problem == "tsp" and arm == "impact"
+    impact = problem == "tsp" and arm in TSP_EXPERIMENTS
     if (
         problem not in TASKS
         or (not impact and arm not in arms(problem))
