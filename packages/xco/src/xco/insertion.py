@@ -170,7 +170,7 @@ class _Cut:
 
 def _split(model: Rule, cut: _Cut) -> Rule:
     """Duplicate a leaf, preserving the left-to-right order of all other leaves."""
-    child = Rule("cvrp_empty", model.names)
+    child = Rule(model.construction, model.names)
     target = cut.leaf
     leaf = model.leaves[target]
     child.leaves = model.leaves.copy()

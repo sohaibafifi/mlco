@@ -1,4 +1,4 @@
-"""Run the XCO insertion study from the repository root."""
+"""Run the matched XCO model-tree campaign from a Git checkout."""
 
 from __future__ import annotations
 
@@ -6,43 +6,51 @@ import argparse
 import json
 import platform
 import subprocess
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
 
 from xco.optim import OPTIMIZERS, POPULATION
+from xco.tree import BLOCK, PAIRS
+from xco.tree_data import TASKS
 
-from . import panels, study
+from . import panels, study, worker
+from .interpret import interpret_study
+from .report import report
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 DEFAULT = Path("outputs/xco-paper")
+PROTOCOL = "model-tree-v1"
 
 
-def initialize(
-    root: Path, problem: str, smoke: bool, external: bool, jobs: list[study.Job]
-) -> None:
-    """Prevent a partial run from silently mixing code, cases or training budgets."""
+def initialize(root: Path, problem: str, args: argparse.Namespace, jobs: list[study.Job]) -> None:
+    """Reject a resume after any change of sources, cases, environment or budgets."""
     package = HERE.parent
     sources = [ROOT / "uv.lock", package / "pyproject.toml", panels.REFERENCES, HERE / "run.sh"]
     sources.extend(package.glob("src/xco/**/*.py"))
     sources.extend(HERE.glob("*.py"))
-    if problem == "vrptw" and any(j.parameters.get("cold_start") is False for j in jobs):
-        sources.append(package / "src/xco/vrptw_starts.json")
     sources.extend(
         p for p in (package / "native").iterdir() if p.suffix in {".cpp", ".hpp", ".txt", ".toml"}
     )
-    optimizer = next(job.parameters["optimizer"] for job in jobs if job.seed is not None)
-    dependencies = ["xco", "numpy", "scipy"]
-    if optimizer == "cma-es":
+    dependencies = ["xco", "xco-native", "numpy", "scipy"]
+    if args.optimizer != "paired-dfo":
         dependencies.append("cma")
     plan = dict(
+        protocol=PROTOCOL,
         problem=problem,
-        profile="smoke" if smoke else "paper",
-        literature=external,
-        synthetic_per_size=2 if smoke else 128,
-        optimizer=optimizer,
-        population=POPULATION if optimizer == "cma-es" else None,
+        profile=args.profile,
+        literature=not args.synthetic_only,
+        synthetic_sizes=[20, 50],
+        synthetic_per_size=2 if args.profile == "smoke" else 128,
+        optimizer=args.optimizer,
+        block=BLOCK,
+        paired_directions=PAIRS,
+        population=POPULATION,
+        initialization="zeros",
+        training_size=50,
+        context=TASKS[problem].context,
         objective="fleet_then_distance" if problem == "vrptw" else "distance",
         training_starts=1,
         inference_starts=1,
@@ -56,60 +64,90 @@ def initialize(
     if manifest.exists():
         if json.loads(manifest.read_text())["plan"] != plan:
             raise ValueError(f"Protocol or environment changed for {root}. Use a fresh --out.")
+        return
+    if root.exists() and any(root.iterdir()):
+        raise ValueError(f"Nonempty output without a manifest: {root}")
+    root.mkdir(parents=True, exist_ok=True)
+    # The remote job uses a git archive and the revision recorded at export.
+    if (ROOT / ".git").exists():
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     else:
-        if root.exists() and any(root.iterdir()):
-            raise ValueError(f"Nonempty output without a manifest: {root}")
-        root.mkdir(parents=True, exist_ok=True)
-        commit = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
-        )
-        study.write(
-            manifest, json.dumps(dict(commit=commit.stdout.strip(), plan=plan), indent=2) + "\n"
-        )
+        revision = ROOT / "REVISION"
+        commit = revision.read_text().strip() if revision.is_file() else "unversioned"
+    study.write(
+        manifest,
+        json.dumps(dict(commit=commit, parallel=args.parallel, plan=plan), indent=2) + "\n",
+    )
 
 
 def run(args: argparse.Namespace) -> None:
     smoke = args.profile == "smoke"
+    folder = args.out or DEFAULT / PROTOCOL / args.profile / args.optimizer
+    jobs = {}
+    cases = {}
     for problem in args.problems:
-        print(f"{args.profile} / {problem} / {args.stage}", flush=True)
-        cases = []
+        panel = []
         if args.stage != "train":
             if not args.synthetic_only:
-                cases = panels.literature(problem, args.cache, smoke=smoke, offline=args.offline)
-                print(f"  {len(cases)} published instances verified", flush=True)
+                panel = panels.literature(problem, args.cache, smoke=smoke, offline=args.offline)
+                print(f"{problem}: {len(panel)} published cases verified", flush=True)
             if args.stage == "fetch":
                 continue
-            cases += panels.synthetic(problem, 2 if smoke else 128)
-        jobs = study.jobs(problem, smoke, args.workers, args.optimizer, vrptw_init=args.vrptw_init)
-        root = (args.out or DEFAULT / args.optimizer / args.profile) / problem
-        initialize(root, problem, smoke, not args.synthetic_only, jobs)
-        if args.stage in ("train", "all"):
-            for job in jobs:
-                study.train(job, root / "rules")
-        if args.stage in ("infer", "all"):
-            for job in jobs:
-                study.infer(job, root, cases)
-        if args.stage in ("report", "all"):
-            from .report import report
+            panel += panels.synthetic(problem, 2 if smoke else 128)
+        cases[problem] = panel
+        jobs[problem] = study.jobs(problem, smoke, args.workers, args.optimizer)
+        initialize(folder / problem, problem, args, jobs[problem])
+    if args.stage == "fetch":
+        return
+    print(f"{PROTOCOL}: {folder}", flush=True)
+    # Interleave the three tasks and the two optimizers. Never write one job twice.
+    tasks = [
+        (p, job, folder / p)
+        for group in zip(*jobs.values(), strict=True)
+        for p, job in zip(jobs, group, strict=True)
+    ]
+    phases = ["train", "infer", "report", "interpret"] if args.stage == "all" else [args.stage]
+    worker.set_cases(cases)
+    pool = (
+        ProcessPoolExecutor(args.parallel, initializer=worker.set_cases, initargs=(cases,))
+        if args.parallel > 1
+        else None
+    )
+    try:
+        for stage in phases:
+            print(f"=== {stage} ===", flush=True)
+            if stage == "report":
+                for problem in jobs:
+                    report(folder / problem, jobs[problem], cases[problem])
+                continue
+            work = [task for task in tasks if stage == "infer" or task[1].seed is not None]
+            if pool is None:
+                for task in work:
+                    worker.run_job(stage, *task)
+            else:
+                futures = [pool.submit(worker.run_job, stage, *task) for task in work]
+                for done, future in enumerate(as_completed(futures), 1):
+                    future.result()
+                    print(f"{stage} {done}/{len(work)}", flush=True)
+            if stage == "interpret":
+                for problem in jobs:
+                    interpret_study(folder / problem, jobs[problem], cases[problem])
+    finally:
+        if pool is not None:
+            pool.shutdown(cancel_futures=True)
+        worker.set_cases({})
+    if args.stage in ("all", "interpret"):
+        from .tables import tables
 
-            report(root, jobs, cases)
-        if args.stage in ("interpret", "all"):
-            from .interpret import interpret_study
-
-            interpret_study(root, jobs, cases)
-        print("  Output:", root, flush=True)
+        if all((folder / p / "summary.csv").exists() for p in jobs):
+            tables(folder, jobs)
+    print("Complete:", folder, flush=True)
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", choices=("smoke", "paper"))
-    parser.add_argument(
-        "--vrptw-init",
-        choices=("cold", "historical"),
-        default="cold",
-        help="Start from zeros or reproduce the archived seed-specific warm starts.",
-    )
-    parser.add_argument("--optimizer", choices=OPTIMIZERS, default="paired-dfo")
+    parser.add_argument("--optimizer", choices=("both", *OPTIMIZERS), default="both")
     parser.add_argument(
         "--stage", choices=("fetch", "train", "infer", "report", "interpret", "all"), default="all"
     )
@@ -117,13 +155,10 @@ def main(argv: list[str] | None = None) -> None:
         "--problems", nargs="+", choices=list(panels.PANELS), default=list(panels.PANELS)
     )
     parser.add_argument(
-        "--workers", type=int, default=5, help="CPU threads for CVRP and VRPTW training."
+        "--workers", type=int, default=1, help="Native threads per training process."
     )
-    parser.add_argument(
-        "--out",
-        type=Path,
-        help="Experiment directory; default outputs/xco-paper/OPTIMIZER/PROFILE.",
-    )
+    parser.add_argument("--parallel", type=int, default=1, help="Concurrent independent jobs.")
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--cache", type=Path, default=DEFAULT / "data")
     parser.add_argument(
         "--offline", action="store_true", help="Use only previously verified local data."
@@ -132,8 +167,10 @@ def main(argv: list[str] | None = None) -> None:
         "--synthetic-only", action="store_true", help="Exclude all literature cases."
     )
     args = parser.parse_args(argv)
-    if not 1 <= args.workers <= 128:
-        parser.error("Choose between 1 and 128 workers")
+    if len(set(args.problems)) != len(args.problems):
+        parser.error("Each problem can appear only once")
+    if not 1 <= args.workers <= 128 or not 1 <= args.parallel <= 128:
+        parser.error("Choose between 1 and 128 workers and parallel jobs")
     if args.stage == "fetch" and args.synthetic_only:
         parser.error("Nothing to download for synthetic-only panels")
     try:

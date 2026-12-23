@@ -1,5 +1,6 @@
 #include "insertion.hpp"
 #include "time_windows.hpp"
+#include "tsp.hpp"
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 
@@ -152,9 +153,48 @@ py::tuple evaluate_tw(Array distances, Array times, Array capacities, Array tree
   });
   return py::make_tuple(costs, routes, audit ? py::object(trace) : py::none());
 }
+
+py::tuple evaluate_tsp(Array distances, Array xy, Array hull, Array trees, int workers) {
+  require(workers > 0 && workers <= 128, "Expected 1 to 128 workers");
+  require(distances.ndim() == 3 && xy.ndim() == 3 && hull.ndim() == 2, "Expected batched TSP inputs");
+  const Index batch = distances.shape(0), n = distances.shape(1);
+  require(batch > 0 && n >= 3 && n <= xco::tsp::N && distances.shape(2) == n &&
+              xy.shape(0) == batch && xy.shape(1) == n && xy.shape(2) == 2 &&
+              hull.shape(0) == batch && hull.shape(1) == n, "Invalid TSP batch (3 to 64 cities)");
+  const bool paired = trees.ndim() == 4;
+  require(trees.ndim() == 3 || (paired && trees.shape(1) == batch), "Invalid tree batch");
+  const Index count = trees.shape(0), nodes = trees.shape(trees.ndim() - 2);
+  constexpr Index width = xco::tsp::Width + 2;
+  require(count > 0 && nodes > 0 && trees.shape(trees.ndim() - 1) == width, "Invalid TSP tree");
+  validate_trees(trees, nodes, width);
+  const auto *D = distances.data(), *coords = xy.data(), *flags = hull.data(), *rules = trees.data();
+  for (Index i = 0; i < batch * n; ++i) {
+    require((flags[i] == 0 || flags[i] == 1) && std::abs(coords[2 * i]) < 1e50 &&
+                std::abs(coords[2 * i + 1]) < 1e50, "Invalid coordinates or hull flag");
+    for (Index j = 0; j < n; ++j) {
+      double d = D[i * n + j];
+      require(d >= 0 && d < 1e100 && (i % n != j || d == 0) &&
+                  d == D[i / n * n * n + j * n + i % n], "Invalid distance matrix");
+    }
+  }
+  py::array_t<double> costs({count, batch});
+  py::array_t<int> tours({count, batch, n});
+  auto *out = tours.mutable_data();
+  auto *cost = costs.mutable_data();
+  const Index tasks = count * batch, lanes = std::min<Index>(workers, tasks);
+  parallel(lanes, [=](Index lane) {
+    for (Index i = lane; i < tasks; i += lanes) {
+      const Index item = i % batch, tree = paired ? i : i / batch;
+      cost[i] = xco::tsp::run(static_cast<int>(n), D + item * n * n, coords + item * n * 2,
+                              flags + item * n, rules + tree * nodes * width, out + i * n);
+    }
+  });
+  return py::make_tuple(costs, tours);
+}
 }  // namespace
 
 PYBIND11_MODULE(_xco_native, module) {
+  module.def("evaluate_tsp", &evaluate_tsp, "Evaluate packed trees against TSP instances.");
   module.def("evaluate_tw", &evaluate_tw, "Evaluate packed trees against CVRPTW instances.");
   module.def("evaluate", &evaluate, "Evaluate packed trees against a batch of CVRP instances.");
 }

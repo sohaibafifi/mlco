@@ -162,7 +162,7 @@ def synthetic(problem: str, count: int) -> list[Case]:
     """A separate RNG stream per task and size, shared by every method and training seed."""
     constructor = {"tsp": TSPInsertion, "cvrp": CVRP, "vrptw": CVRPTW}[problem]
     cases = []
-    for n in (50,) if problem == "cvrp" else (20, 50):
+    for n in (20, 50):
         generator = constructor(n)
         rng = np.random.default_rng([931704, list(PANELS).index(problem), n])
         for index in range(count):

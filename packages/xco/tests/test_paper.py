@@ -11,6 +11,7 @@ import xco
 from packages.xco.paper import panels, study
 from packages.xco.paper.__main__ import main
 from packages.xco.paper.report import _estimates, _seed_summary, paired, score
+from xco.tree import BUDGET, SMOKE_BUDGET, arms
 
 
 def test_frozen_panels_and_arms():
@@ -27,25 +28,20 @@ def test_frozen_panels_and_arms():
     }
     for problem in panels.PANELS:
         jobs = study.jobs(problem, False, 4)
-        assert len(jobs) == 22
-        assert [j.method for j in jobs[:2]] == ["farthest", "regret"]
-        for seed, full, reduced in zip(range(6, 16), jobs[2::2], jobs[3::2], strict=True):
-            assert full.seed == reduced.seed == seed
-            assert full.construction == reduced.construction
-            if problem == "cvrp":
-                assert full.parameters == dict(reduced.parameters, width=21)
-                assert reduced.parameters["width"] == 20
-            elif problem == "vrptw":
-                assert full.construction == "cvrptw_empty"
-                assert full.parameters == dict(reduced.parameters, width=39)
-                assert reduced.parameters["width"] == 32 and reduced.method == "no_impact"
-                assert full.parameters["cold_start"] and full.parameters["steps"] == 600
-            else:
-                assert full.parameters == dict(
-                    reduced.parameters, concepts=full.parameters["concepts"]
-                )
-                removed = set(full.parameters["concepts"]) - set(reduced.parameters["concepts"])
-                assert removed == {"regret"}
+        assert len(jobs) == 142
+        assert [j.name for j in jobs[:2]] == ["farthest", "regret"]
+        assert len({j.name for j in jobs}) == 142
+        assert {j.parameters["budget"] for j in jobs[2:]} == {128000}
+        assert {(j.parameters["arm"], j.parameters["optimizer"], j.seed) for j in jobs[2:]} == {
+            (arm, opt, s)
+            for arm in arms(problem)
+            for opt in ("paired-dfo", "cma-es")
+            for s in range(6, 16)
+        }
+        assert Counter(c.panel for c in panels.synthetic(problem, 2)) == {
+            "synthetic-20": 2,
+            "synthetic-50": 2,
+        }
 
 
 def test_download_checks_offline_and_corrupt_data(tmp_path):
@@ -135,12 +131,20 @@ def test_seed_intervals_are_not_case_intervals():
 
 
 def test_end_to_end_and_changed_inputs(tmp_path, monkeypatch):
+    pytest.importorskip("_xco_native")
+    pytest.importorskip("cma")
     args = ["smoke", "--problems", "tsp", "--synthetic-only", "--out", str(tmp_path)]
     main(args)
     root = tmp_path / "tsp"
-    assert len((root / "cases.csv").read_text().splitlines()) == 17
-    assert "full_vs_no_regret" in (root / "comparisons.csv").read_text()
-    monkeypatch.setattr(xco, "train", lambda *a, **kw: pytest.fail("must not refit"))
+    assert len((root / "cases.csv").read_text().splitlines()) == 65
+    contrasts = (root / "comparisons.csv").read_text()
+    assert "paired-dfo.full_vs_cma-es.full" in contrasts
+    assert "paired-dfo.full_vs_paired-dfo.no_regret" in contrasts
+    assert "cma-es.full_vs_cma-es.linear" in contrasts
+    assert "paired-dfo.full_vs_cma-es.fixed2" not in contrasts
+    assert (tmp_path / "RESULTS.md").exists()
+    assert len((tmp_path / "training.csv").read_text().splitlines()) == 15
+    monkeypatch.setattr(xco, "train_tree", lambda *a, **kw: pytest.fail("must not refit"))
     monkeypatch.setattr(xco, "solve", lambda *a, **kw: pytest.fail("must not re-solve"))
     main(args)
     with pytest.raises(SystemExit):
@@ -148,14 +152,16 @@ def test_end_to_end_and_changed_inputs(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         main([*args, "--optimizer", "cma-es"])
     plan = json.loads((root / "manifest.json").read_text())["plan"]
-    assert plan["training_starts"] == 1 and plan["optimizer"] == "paired-dfo"
-    prediction = root / "predictions/full-6.jsonl"
+    assert plan["training_starts"] == 1 and plan["optimizer"] == "both"
+    assert plan["protocol"] == "model-tree-v1" and plan["training_size"] == 50
+    assert plan["initialization"] == "zeros"
+    prediction = root / "predictions/paired-dfo.full-6.jsonl"
     records = [json.loads(line) for line in prediction.read_text().splitlines()]
     records[0]["distance"] += 1
     prediction.write_text("".join(json.dumps(r) + "\n" for r in records))
     with pytest.raises(SystemExit):
         main([*args, "--stage", "report"])
-    rule = root / "rules/full-6.json"
+    rule = root / "rules/paired-dfo.full-6.json"
     rule.write_text("{}")
     with pytest.raises(SystemExit):
         main([*args, "--stage", "train"])
@@ -167,22 +173,16 @@ def test_match_optimizer_evaluation_budgets(smoke):
         paired = study.jobs(problem, smoke, 5, "paired-dfo")[2:]
         cma = study.jobs(problem, smoke, 5, "cma-es")[2:]
         for left, right in zip(paired, cma, strict=True):
-            assert left.name == right.name
-            if problem == "vrptw":
-                assert left.parameters["steps"] * 32 == right.parameters["steps"] * 128
-                assert left.parameters == dict(
-                    right.parameters, optimizer="paired-dfo", steps=left.parameters["steps"]
-                )
-                continue
-            assert left.parameters["batch"] * 2 == right.parameters["batch"] * 16
-            assert left.parameters == dict(
-                right.parameters, optimizer="paired-dfo", batch=left.parameters["batch"]
-            )
+            assert left.seed == right.seed
+            assert left.parameters["budget"] == (SMOKE_BUDGET if smoke else BUDGET)
+            assert left.parameters == dict(right.parameters, optimizer="paired-dfo")
 
 
 def test_interpret_reports_both_rules_and_rejects_even_cost_preserving_changes(
     tmp_path, monkeypatch
 ):
+    pytest.importorskip("_xco_native")
+    pytest.importorskip("cma")
     args = ["smoke", "--problems", "tsp", "--synthetic-only", "--out", str(tmp_path)]
     main(args)
     root = tmp_path / "tsp"
@@ -190,12 +190,14 @@ def test_interpret_reports_both_rules_and_rejects_even_cost_preserving_changes(
     assert plan["inference_starts"] == 1
     with (root / "interpretability_by_seed.csv").open() as f:
         rows = list(csv.DictReader(f))
-    assert len(rows) == 4 and {r["method"] for r in rows} == {"full", "no_regret"}
+    assert len(rows) == 28 and {r["method"] for r in rows} == {
+        f"{o}.{a}" for o in ("paired-dfo", "cma-es") for a in arms("tsp")
+    }
     assert {int(r["decisions"]) for r in rows} == {36, 96}
     assert "MSX concepts" in (root / "interpretability.md").read_text()
     with (root / "concept_usage.csv").open() as f:
         usage = list(csv.DictReader(f))
-    assert len(usage) == 2 * (12 + 11)
+    assert len(usage) == 2 * 2 * (6 * 12 + 11)
     for r in rows:
         terms = sum(
             int(c["supporting"]) + int(c["opposing"])
@@ -207,7 +209,7 @@ def test_interpret_reports_both_rules_and_rejects_even_cost_preserving_changes(
     with monkeypatch.context() as m:
         m.setattr(xco, "interpret", lambda *_: pytest.fail("unchanged predictions are cached"))
         main(stage)
-    path = root / "predictions/full-6.jsonl"
+    path = root / "predictions/paired-dfo.full-6.jsonl"
     records = list(map(json.loads, path.read_text().splitlines()))
     records[0]["routes"][0].reverse()
     path.write_text("".join(json.dumps(r) + "\n" for r in records))

@@ -1,4 +1,4 @@
-"""One fixed full and one retrained, matched concept ablation per problem."""
+"""Matched model-tree fits, deterministic controls and one inference per case."""
 
 from __future__ import annotations
 
@@ -9,7 +9,9 @@ from pathlib import Path
 from time import perf_counter
 
 import xco
-from xco.optim import OPTIMIZERS, POPULATION
+from xco.optim import OPTIMIZERS
+from xco.tree import BUDGET, SMOKE_BUDGET, arms
+from xco.tree_data import TASKS
 
 from .panels import Case
 
@@ -26,80 +28,22 @@ class Job:
         return self.method if self.seed is None else f"{self.method}-{self.seed}"
 
 
-def jobs(
-    problem: str,
-    smoke: bool,
-    workers: int,
-    optimizer: str = "paired-dfo",
-    *,
-    vrptw_init: str = "cold",
-) -> list[Job]:
-    construction = {"tsp": "tsp", "cvrp": "cvrp_empty", "vrptw": "cvrptw_empty"}[problem]
-    if vrptw_init not in ("cold", "historical"):
-        raise ValueError(f"Unknown VRPTW initialization {vrptw_init!r}")
-    if optimizer not in OPTIMIZERS:
-        raise ValueError(f"Unknown XCO optimizer {optimizer!r}")
-    # Match the number of scored constructions, not the number of distinct cases.
-    budget = 128 if problem == "cvrp" and not smoke else 16
-    batch = budget // (POPULATION if optimizer == "cma-es" else 2)
+def jobs(problem: str, smoke: bool, workers: int, optimizer: str = "both") -> list[Job]:
+    if optimizer not in (*OPTIMIZERS, "both"):
+        raise ValueError(f"Unknown optimizer: {optimizer}")
+    construction = TASKS[problem].construction
     result = [Job(method, None, construction, {}) for method in ("farthest", "regret")]
     for seed in range(6, 7 if smoke else 16):
-        if problem == "cvrp":
-            for method, width in [("full", 21), ("no_mutual", 20)]:
-                result.append(
-                    Job(
-                        method,
-                        seed,
-                        construction,
-                        dict(
-                            optimizer=optimizer,
-                            width=width,
-                            workers=workers,
-                            updates=14 if smoke else 4000,
-                            batch=batch,
-                        ),
-                    )
+        for arm in arms(problem):
+            for opt in OPTIMIZERS if optimizer == "both" else (optimizer,):
+                params = dict(
+                    problem=problem,
+                    optimizer=opt,
+                    arm=arm,
+                    workers=workers,
+                    budget=SMOKE_BUDGET if smoke else BUDGET,
                 )
-        elif problem == "vrptw":
-            # Both arms have two leaves. Same bootstrap and same coefficient budget.
-            steps = (1 if smoke else 150) * (4 if optimizer == "paired-dfo" else 1)
-            for method, width in [("full", 39), ("no_impact", 32)]:
-                result.append(
-                    Job(
-                        method,
-                        seed,
-                        construction,
-                        dict(
-                            optimizer=optimizer,
-                            workers=workers,
-                            steps=steps,
-                            width=width,
-                            cold_start=vrptw_init == "cold",
-                            distribution="solomon",
-                            adaptive=False,
-                        ),
-                    )
-                )
-        else:
-            names = xco.TSPInsertion.concept_names
-            ablation = ("no_regret", [name for name in names if name != "regret"])
-            for method, columns in [("full", names), ablation]:
-                result.append(
-                    Job(
-                        method,
-                        seed,
-                        construction,
-                        dict(
-                            optimizer=optimizer,
-                            batch=batch,
-                            kind="linear",
-                            concepts=columns,
-                            size=10 if smoke else 20,
-                            instances=8 if smoke else 128,
-                            iters=1 if smoke else 300,
-                        ),
-                    )
-                )
+                result.append(Job(f"{opt}.{arm}", seed, construction, params))
     return result
 
 
@@ -122,18 +66,20 @@ def train(job: Job, folder: Path) -> None:
     if metadata.exists():
         check_model(job, folder)
         return
-    print("Training", job.name, flush=True)
+    print("Training", job.construction, job.name, flush=True)
     start = perf_counter()
-    if job.construction == "cvrp_empty":
-        model = xco.train_insertion(seed=job.seed, **job.parameters)
-    elif job.construction == "cvrptw_empty":
-        model = xco.train_vrptw(seed=job.seed, **job.parameters)
-    else:
-        model = xco.train(job.construction, seed=job.seed, **job.parameters)
+    history: list[dict] = []
+    model = xco.train_tree(seed=job.seed, trace=history, **job.parameters)
     elapsed = perf_counter() - start
-    xco.save_rule(path, job.construction, model)
-    write(metadata, json.dumps({"seconds": elapsed, "sha256": digest(path)}, indent=2) + "\n")
-    print(f"  {job.name} trained in {elapsed:.1f}s", flush=True)
+    temp = path.with_suffix(".tmp")
+    xco.save_rule(temp, job.construction, model)
+    temp.replace(path)
+    record = dict(seconds=elapsed, sha256=digest(path), history=history)
+    write(metadata, json.dumps(record, indent=2, allow_nan=False) + "\n")
+    print(
+        f"  {job.construction} {job.name} trained in {elapsed:.1f}s, {len(model.leaves)} leaves",
+        flush=True,
+    )
 
 
 def check_model(job: Job, folder: Path) -> str:
@@ -143,7 +89,10 @@ def check_model(job: Job, folder: Path) -> str:
     metadata = path.with_suffix(".meta.json")
     if not metadata.exists():
         raise ValueError(f"Train {job.name} first: missing {metadata}")
-    expected = json.loads(metadata.read_text())["sha256"]
+    record = json.loads(metadata.read_text())
+    if record["history"][-1]["scored"] != job.parameters["budget"]:
+        raise ValueError(f"Incomplete training budget: {metadata}")
+    expected = record["sha256"]
     if digest(path) != expected:
         raise ValueError(f"Modified rule: {path}")
     return expected
@@ -172,7 +121,7 @@ def infer(job: Job, root: Path, cases: list[Case]) -> None:
     path = folder / (job.name + ".jsonl")
     if path.exists():
         return
-    print("Solving", job.name, len(cases), "cases", flush=True)
+    print("Solving", job.construction, job.name, len(cases), "cases", flush=True)
     rule = None if job.seed is None else xco.load_rule(root / "rules" / (job.name + ".json"))
     lines = []
     for case in cases:

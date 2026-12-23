@@ -1,134 +1,125 @@
-# XCO insertion experiments
+# XCO paper protocol · model-tree-v1
 
-[Implementation matrix, measured results and outstanding experiments](STATUS.md)
+[One-page study matrix](STATUS.md) · [Training code](../src/xco/tree.py) · [Task adapters](../src/xco/tree_data.py)
 
-Run from the root of a Git checkout with Bash, [uv](https://docs.astral.sh/uv/)
-and a C++17 compiler. The launcher creates `outputs/xco-paper/venv` with Python
-3.12 and the workspace lockfile, then builds `packages/xco/native` for CVRP
-and VRPTW training. It uses CPU only. The default study starts from scratch. It needs no
-external solvers, Torch or `neuro_co` packages.
+## Run the campaign
+
+From the repository root with Bash, `uv`, a C++17 compiler and internet for the
+first download:
 
 ```bash
-run=packages/xco/paper/run.sh
-bash "$run" smoke                       # paired DFO by default
-bash "$run" smoke --optimizer cma-es    # independent CMA-ES output directory
-bash "$run" paper --stage fetch         # verify all 196 published inputs
-bash "$run" paper --offline             # train, infer and report, using cached data
+bash packages/xco/paper/run.sh paper --parallel 4
 ```
 
-`bash packages/xco/paper/run.sh paper` also works from an empty directory of
-outputs. It fetches missing data as it goes. The **smoke** profile runs one seed,
-one instance per external panel and two per synthetic size. It reduces training
-to one update for TSP and 14 for CVRP (16 scored constructions per update).
-VRPTW scores 128 constructions in four paired steps or one CMA generation. It checks the code
-path, not solution quality. Do not mix its numbers with the paper results.
+This creates a Python 3.12 environment from `uv.lock`, builds the three native
+training kernels, checks the datasets, trains both optimizers on all three
+problems, reloads the JSON rules, runs inference and controls, validates the
+predictions and computes interpretability. Results go to
+`outputs/xco-paper/model-tree-v1/paper/both/`. The command uses CPU only.
+`--parallel` counts simultaneous jobs. `--workers` counts native threads per
+job (default one). Keep their product below your available CPU count. Inference
+timings from concurrent jobs describe that workload, not isolated latency.
 
-## Run in stages
+```bash
+# Installation check, separate outputs. Never report these scores as paper results.
+bash packages/xco/paper/run.sh smoke --parallel 4
+# Follow an active paper run without starting another writer.
+python3 packages/xco/paper/status.py
+```
 
-Each optimizer’s full profile trains 60 models, then evaluates two deterministic heuristics
-and 20 trained rules per problem. To run it in stages instead of all at once:
+A complete run produces four top-level files:
+
+| File | Contents |
+|---|---|
+| `RESULTS.md` | Main results and ablation tables for all tasks |
+| `results.csv` | Quality, compliance, inference times, sparsity, depth and explanation sizes |
+| `contrasts.csv` | Paired differences, case counts and descriptive 95% intervals |
+| `training.csv` | Rule hashes, training time, final leaves and measured budget per fit |
+
+### Resume or run in stages
+
+Repeat the same command after interruption. Completed rules, prediction files
+and interpretation records are reused. An incomplete fit starts again. The
+manifest rejects changed inputs, sources, dependencies or budgets. Use a new
+`--out` for an independent campaign. Never start concurrent writers in one run.
 
 ```bash
 run=packages/xco/paper/run.sh
-out=outputs/study-01
 bash "$run" paper --stage fetch
-bash "$run" paper --out "$out" --stage train
-bash "$run" paper --out "$out" --stage infer --offline
-bash "$run" paper --out "$out" --stage report --offline
-bash "$run" paper --out "$out" --stage interpret --offline
+for stage in train infer report interpret; do
+  bash "$run" paper --offline --stage "$stage" --parallel 4 --out outputs/study-02 || break
+done
+python3 packages/xco/paper/status.py outputs/study-02
 ```
 
-Pass `--optimizer paired-dfo` or `--optimizer cma-es` consistently at each
-stage. The default destination is `outputs/xco-paper/OPTIMIZER/PROFILE/`.
-A custom `--out` must be unique to each optimizer. Use a new `--out` for a fresh fit. Repeat the same command after interruption:
-training resumes at completed rule files and inference at completed prediction
-files. The manifest rejects changes to the protocol, source hashes and recorded
-environment. Do not run two writers against the same directory. To split work,
-pass e.g. `--problems cvrp` or `--problems tsp vrptw`. `--workers 5` controls
-CVRP and VRPTW training threads. Keep it fixed across stages. For a synthetic-only run,
-pass `--synthetic-only` in every stage and skip `fetch`.
+`--offline` requires the dataset cache at `outputs/xco-paper/data` or `--cache`.
+Set `UV_OFFLINE=1` if build dependencies are already cached and the machine has
+no network. For a diagnostic subset use `--problems tsp`, `--optimizer cma-es`
+or `--synthetic-only` with its own `--out`, consistently across stages.
+The smoke profile uses one seed, 384 constructions per fit, one growth attempt,
+one case per published panel and two per synthetic size.
 
-The shared download cache is `outputs/xco-paper/data` (`--cache` overrides it).
-`--offline` prevents dataset downloads. On a disconnected machine also set
-`UV_OFFLINE=1` after priming the uv cache, or use the prepared interpreter:
+## One training loop
 
-```bash
-outputs/xco-paper/venv/bin/python -m packages.xco.paper paper --stage report --offline
-```
+The main model is a binary **model tree with affine leaves**. The initial
+question separates the two stages of TSP insertion (`progress <= 0.5`) or
+existing-route versus new-route actions in CVRP and VRPTW (`new_route <= 0.5`).
+A threshold is a question about a candidate action, never a way to partition
+a tour. All coefficients start at zero. The task adapters define concept units,
+scales, constant opening features, feasible actions and the synthetic generator.
 
-To solve a single JSON instance with an exported rule:
+For each problem, seed 6–15, optimizer and [arm](STATUS.md), call
+`xco.train_tree`. Each arm starts from scratch. No expert, historical weights,
+validation selection or literature case enters the fit. Use the same tasks and
+seeds in every comparison. Paired DFO and CMA-ES both score exactly **128,000
+complete constructions** per fit, divided into six stages. This matches the
+number of scored solutions, not distinct instances, wall time or optimizer steps.
+
+1. One block costs 128 constructions: four paired DFO updates with 16 opposite
+   perturbations each, or one CMA-ES generation with 16 candidates on eight
+   shared cases. Both use fresh synthetic batches. Within each stage, offsets
+   start at zero around the inherited rule. Paired DFO exports its moving average;
+   CMA-ES exports the final distribution mean. Neither picks the best sample.
+2. In `full`, `independent` and the feature ablation, reserve 1,024 constructions
+   at each of the first five boundaries. Observe the four top moves per step on
+   16 cases. Propose cut points near the 20th, 50th and 80th percentiles within
+   a leaf. Test 64 signed intercept shifts on eight cases, then the best six on
+   32 fresh cases. Compare one child and the parent on 152 further cases.
+   This is 16 + 64×8 + 6×32 + 2×152 = 1,024. The remaining 122,880 calls fit
+   coefficients. Fixed trees and the linear ablation use all 128,000 for fitting.
+3. Accept a branch only if the mean paired gain exceeds its standard error
+   without increasing total vehicles on VRPTW. Use the fleet difference when
+   nonzero, otherwise the distance difference divided by the summed distances.
+   This is a training heuristic, not a significance claim. Discard the temporary
+   intercept shifts: both child leaves inherit the same parent coefficients.
+4. For each coefficient, leaves in a root branch share a perturbation with a
+   local component of scale 0.45. `independent` removes the shared component,
+   keeping inheritance. If a tree stays at two leaves, the two arms can coincide.
+   The final leaf count and each branch decision are recorded in the rule metadata.
+
+The fixed controls use the context root, then `isolation <= 1` in each half for
+four leaves. The seven-leaf control additionally tests `tour_dist <= 2` (TSP)
+or `depot_dist <= 2` (CVRP and VRPTW) in the first three of those four leaves.
+The feature ablation removes the selected columns from both branches and slopes.
+Time-window feasibility stays active even when the impact concepts are absent.
+
+## Inference
+
+Each model makes one deterministic greedy construction. TSP starts with city
+zero and its farthest neighbour. Vehicle routing starts empty and inserts one
+customer at a time. In VRPTW a customer can open a route only if it cannot be
+inserted in an existing one. The final state is validated as constructed, with
+no restart, repair, route partitioning, augmentation or local search. Separate
+farthest and regret insertion controls use no learned rule.
 
 ```bash
 outputs/xco-paper/venv/bin/xco solve packages/xco/examples/cvrp50.json \
-    --rule outputs/xco-paper/paired-dfo/paper/cvrp/rules/full-6.json --explain
+  --rule outputs/xco-paper/model-tree-v1/paper/both/cvrp/rules/paired-dfo.full-6.json --explain
 ```
-
-## Training and controls
-
-Every trained arm uses **all seeds 6–15**, synthetic training instances only,
-and the final rule. There is no ranking of checkpoints or seeds. Each ablation
-is a fresh fit under the same seed and update budget. `study.py` defines the
-arms and `manifest.json` records their exact arguments.
-
-| Problem | Full arm | Retrained ablation |
-| --- | --- | --- |
-| TSP | 12 insertion concepts, linear scorer | `no_regret`: omit the second-best edge gap |
-| CVRP | 21 concepts, seven-leaf residual tree | `no_mutual`: omit the reciprocal customer-pair rank |
-| VRPTW | 39 insertion concepts, two linear leaves | `no_impact`: omit the last seven impact concepts; keep scheduling, time features and feasibility checks |
-
-TSP trains on size 20, with 128 baseline rollouts to standardize concepts and
-300 updates to minimize distance. VRPTW trains on a synthetic Solomon-inspired
-mixture of 50-customer instances. Both VRPTW arms use the same fixed
-`new_route` split. They minimize vehicles, breaking fleet ties by distance.
-The extra seven concepts measure waiting beyond the ready time, external time
-margins, incompatibility, average detour, average downstream delay, time-aware
-regret and lost predecessor slack.
-
-`--vrptw-init cold` (default) starts all coefficients at zero. To reproduce
-the earlier **fine-tuning** experiment, use the bundled seed-specific parent
-averages. Use a separate directory and the same options for all its stages:
-
-```bash
-bash packages/xco/paper/run.sh paper --problems vrptw --optimizer paired-dfo \
-  --vrptw-init historical --out outputs/historical-dfo
-bash packages/xco/paper/run.sh paper --problems vrptw --optimizer cma-es \
-  --vrptw-init historical --out outputs/historical-cma
-```
-
-The manifest records the initialization and hashes the parent vectors when
-used. `cma==4.4.0` matches the original optimizer. The two-leaf VRPTW policies
-export the final moving average. Each full VRPTW arm scores 19,200 constructions:
-600 paired updates of 16 pairs, or 150 CMA generations of 16 candidates on eight
-shared cases. The separate `xco train-vrptw --adaptive` experiment is not in this matrix.
-
-CVRP uses the empty-start CVRP50 trainer (capacity 40), with 2,000 warm-up
-and 2,000 specialization updates. Split screening uses additional cases whose
-count depends on the available predicates. Both optimizers start the children
-at their parent's score. CMA-ES restarts adaptation when the tree expands.
-
-| Full profile | Paired DFO pairs | CMA-ES population × shared cases | Constructions/update |
-| --- | ---: | ---: | ---: |
-| TSP | 8 | 16 × 1 | 16 |
-| CVRP | 64 | 16 × 8 | 128 |
-| VRPTW | 16 | 16 × 8 | 32 paired / 128 CMA |
-
-These budgets match the number of scored training routes per fit, not the
-number of distinct instances, screening work, or wall time. Every candidate
-gets one greedy start per case. Paired DFO exports its moving average.
-CMA-ES exports its final distribution mean on TSP and CVRP. Neither picks the best sampled rule.
-The [optimizer code](../src/xco/optim.py) is shared by the standalone CLI and
-this runner. The [CVRP50 trainer](../src/xco/insertion.py) retains its own
-paired update for exact replay of the archived rules.
-
-Inference reloads each JSON rule and makes **one greedy construction** per
-case, with no augmentation, restart, route repair or local search. TSP starts
-with node zero and its farthest neighbour. Both trained vehicle routing policies start empty. The package's farthest-insertion and regret
-heuristics run once on each case and are shared across paired comparisons.
-These are constructive controls, not state-of-the-art search baselines.
 
 ## Held-out data and scoring
 
-Synthetic panels use 128 cases per size (TSP and VRPTW: 20 and 50; CVRP: 50).
+Every problem uses 128 synthetic test cases per size (20 and 50).
 The test RNG streams are separate from training and identical across arms and
 seeds. The external test inputs and references are fixed in `references.csv`;
 `panels.py` pins the SINTEF archive hashes. Files are fetched from the original
@@ -151,8 +142,7 @@ size. A gap to a reference is `100 * (distance / reference - 1)`.
 
 ## Read the results
 
-Each problem writes to `outputs/xco-paper/OPTIMIZER/{smoke,paper}/{tsp,cvrp,vrptw}`
-or its subdirectory under `--out`.
+Each of `tsp/`, `cvrp/` and `vrptw/` contains the following files.
 
 * `manifest.json`, `rules/*.json`, `rules/*.meta.json`: protocol, revision,
   source hashes, fitted parameters, training seconds and rule checksums.
@@ -163,7 +153,7 @@ or its subdirectory under `--out`.
 * `by_seed.csv` and `summary.csv`: per-panel seed means, counts and seed-level
   estimates. `total_vehicles` requires the entire panel to be valid. The
   `mean_distance` column describes valid cases, not a paired comparison.
-* `paired_by_seed.csv` and `comparisons.csv`: full vs ablated or heuristic.
+* `paired_by_seed.csv` and `comparisons.csv`: the full rule vs its own ablations and controls, plus paired DFO full vs CMA-ES full.
   Positive `compliance_delta_pp` favours full. Negative `vehicles_delta` or
   `distance_delta_pct` favours full. Distance is the mean of per-case
   `100 * (full / control - 1)` over mutually valid cases, restricted to equal

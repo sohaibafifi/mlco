@@ -2,10 +2,12 @@
 
 import numpy as np
 
+from .routing import TimeWindowInstance
+
 DISTRIBUTIONS = ("solomon", "original")
 
 
-def _solomon(key, batch, n=50):
+def _solomon_data(key, batch, n=50):
     """Solomon-inspired C1, C2, R1, R2, RC1, RC2 regimes in that order."""
     rng = np.random.default_rng(key)
     m = n + 1
@@ -68,7 +70,14 @@ def _solomon(key, batch, n=50):
     b = np.where(tight, np.minimum(latest, centre + width / 2), np.floor(latest + 1e-10))
     a[:, 0] = 0.0
     b[:, 0] = H
-    return D, np.stack([d, a, b, s], 1), q
+    return xy, D, np.stack([d, a, b, s], 1), q
+
+
+def solomon_instances(key: list[int], batch: int) -> list[TimeWindowInstance]:
+    xy, D, attrs, q = _solomon_data([347800, *key], batch)
+    return [
+        TimeWindowInstance(xy[i], D[i], d, q[i], a, b, s) for i, (d, a, b, s) in enumerate(attrs)
+    ]
 
 
 def _original(key, batch, n=50):
@@ -109,7 +118,7 @@ def _original(key, batch, n=50):
 def sample(distribution: str, key: list[int], batch: int):
     """Return distances, [demand, ready, due, service], and vehicle capacities."""
     if distribution == "solomon":
-        return _solomon([347800, *key], batch)
+        return _solomon_data([347800, *key], batch)[1:]
     if distribution == "original":
         return _original(key, batch)
     raise ValueError(f"Unknown training distribution {distribution!r}")

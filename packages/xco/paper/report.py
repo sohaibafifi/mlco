@@ -154,14 +154,17 @@ def report(root: Path, jobs: list[Job], cases: list[Case]) -> None:
     for panel, runs in by_job.items():
         for (method, seed), rows in runs.items():
             per_seed.append(dict(panel=panel, method=method, seed=seed, **_seed_summary(rows)))
-            if method != "full":
+            if not method.endswith(".full"):
                 continue
             for (other, s), control in runs.items():
-                if other != "full" and s in (None, seed):
+                # Each full model vs its own controls, plus one cross-optimizer contrast.
+                same_family = other.split(".")[0] == method.split(".")[0]
+                cross = method == "paired-dfo.full" and other == "cma-es.full"
+                if s is None or (s == seed and (cross or (same_family and other != method))):
                     contrasts.append(
                         dict(
                             panel=panel,
-                            method=f"full_vs_{other}",
+                            method=f"{method}_vs_{other}",
                             seed=seed,
                             **paired(rows, control, windows),
                         )
