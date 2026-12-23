@@ -10,7 +10,7 @@ These are **50 fitted rules** (ten seeds per configuration), **3,320 solutions**
 and **428,730 scored decisions**. TSP uses fresh full-budget fits. CVRP reuses
 the paired-DFO trees from the `23bce58` experiment. VRPTW uses the historical
 32-concept initialization and the two-leaf trainer from `931a3cb`. Those warm
-starts are distinct from the paper runner's default zero initialization.
+starts are distinct from the current paper runner's geometric initialization.
 The old TSP and VRPTW models are excluded.
 
 | Panel | Optimizer | Fleet valid / runs | Quality | Concepts per explanation | MSX coverage | Zero slopes | Leaves / max depth |

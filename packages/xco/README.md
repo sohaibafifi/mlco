@@ -18,7 +18,7 @@ Paired DFO and inference work with the base installation. For CMA-ES, install
 `python -m pip install './packages/xco[cma]'`. The `train` extra includes both
 `cma` and scikit-learn for the separate labeled-data utilities.
 
-## Paper experiments: model-tree-v1
+## Paper experiments: residual-v2
 
 Run one command from the repository root with `uv` and a C++17 compiler:
 
@@ -30,9 +30,11 @@ bash packages/xco/paper/run.sh paper --parallel 4  # complete campaign
 [Protocol and reproduction](paper/README.md) · [Study matrix](paper/STATUS.md)
 
 The common trainer is `xco.train_tree("tsp", seed=6)` (also `"cvrp"` and
-`"vrptw"`). It requires `xco-native` and, for CMA-ES, `xco[cma]`. Every paper
-model starts from zero. The older `train`, `train-insertion` and `train-vrptw`
-commands below reproduce separate experiments; they are not paper stages.
+`"vrptw"`). It requires `xco-native` and, for CMA-ES, `xco[cma]`. The main models
+start with geometric coefficients, learn a two-leaf parent and specialize it
+progressively to seven leaves. No saved rule enters training. `train-insertion`
+uses this same loop for CVRP50. `train` and `train-vrptw` are separate tools,
+not paper stages.
 
 ## Historical CVRP50: one construction from an empty depot
 
@@ -156,9 +158,9 @@ vehicle count, breaking ties by distance. The other tasks minimize distance.
   on matched cases. `cma_mean` wraps pycma's `CMAEvolutionStrategy.ask/tell`.
 - [`train.py`](src/xco/train.py): `train` scores complete single-start routes,
   compares each pair or ranks the shared CMA-ES batch, then installs the weights.
-- [`insertion.py`](src/xco/insertion.py): `_warm_start` and `_specialize` are
-  the archived CVRP50 paired updates. `_cma_stage` optimizes the active
-  coefficients at each topology using the same native batch evaluator.
+- [`tree.py`](src/xco/tree.py): `_warm_start` and `_specialize` implement
+  the two phases for both optimizers on all three tasks. [`insertion.py`](src/xco/insertion.py)
+  discovers predicates on training instances and exposes `train_insertion`.
 - [`vrptw.py`](src/xco/vrptw.py): `_Search.paired` and `_Search.generation`
   fit the time-window rule. `vrptw_data.py` defines the synthetic distributions.
 

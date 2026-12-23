@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from xco import insertion, load_instance, load_rule, solve, train_insertion
+from xco import insertion, load_instance, load_rule, solve, train_insertion, tree, tree_data
 from xco.cli import main
 from xco.routing import CVRPInstance
 
@@ -32,7 +32,7 @@ def test_missing_native_has_install_instructions(monkeypatch, tmp_path, capsys):
     def missing(_):
         raise ModuleNotFoundError("_xco_native")
 
-    monkeypatch.setattr(insertion, "import_module", missing)
+    monkeypatch.setattr(tree_data, "import_module", missing)
     with pytest.raises(SystemExit) as exc:
         main(["train-insertion", "--out", str(tmp_path / "model.json")])
     assert exc.value.code == 2
@@ -42,7 +42,9 @@ def test_missing_native_has_install_instructions(monkeypatch, tmp_path, capsys):
 
 def test_split_without_a_bias_shift_inherits_the_parent():
     weights = np.random.default_rng(42).standard_normal((2, 16))
-    parent = insertion._parent(weights, list(insertion._SCALES))
+    parent = tree._extend(
+        tree._start(tree_data.TASKS["cvrp"], "full"), list(insertion._SCALES), weights
+    )
     child = insertion._split(parent, insertion._Cut(0, 0, 0.5, 0.0))
     rows = np.random.default_rng(8).random((64, 21))
     assert len(parent.leaves) == 2 and len(child.leaves) == 3

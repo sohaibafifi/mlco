@@ -1,22 +1,20 @@
-"""Expert-free training for a single empty-start CVRP50 construction.
-
-The native evaluator handles batches of independent greedy constructions.
-The resulting rule uses the same Python scorer as any other portable rule.
-"""
+"""Packed insertion rules and the historical training-only predicate discovery."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from importlib import import_module
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .core import rollout
 from .models import Leaf, Split
-from .optim import OPTIMIZERS, cma_mean, normalized_gap
-from .policy import XCOPolicy
-from .routing import CVRPEmpty, CVRPInstance
+from .optim import OPTIMIZERS
 from .rule import Rule
+from .solve import routing_policy
+
+if TYPE_CHECKING:
+    from .tree_data import Evaluator
 
 # Canonical noise and kernel order. The 20-column arm omits only gs_mutual.
 # Each value is the unit perturbation scale of a slope in raw concept units.
@@ -59,81 +57,9 @@ _FIXED_OPENING = {
 }
 
 
-def _scales(names: list[str]) -> np.ndarray:
-    slopes = np.array([_SCALES[name] for name in names] + [1.6])  # intercept last
-    result = np.stack([slopes, slopes])
-    for i, name in enumerate(names):
-        if name in _FIXED_OPENING:
-            result[1, i] = 0
-    return result
-
-
 def _leaf(coefficients: np.ndarray) -> Leaf:
     width = len(coefficients) - 1
     return Leaf(np.zeros(width), np.ones(width), coefficients[:-1], float(coefficients[-1]))
-
-
-def _parent(weights: np.ndarray, names: list[str]) -> Rule:
-    """Extend both warm-start logits, initially ignoring the new partner features."""
-    model = Rule("cvrp_empty", names)
-    model.root = Split(names.index("new_route"), 0.5, 0, 1)
-    extended = np.zeros((2, len(names) + 1))
-    extended[:, : len(_BASE)] = weights[:, :-1]
-    extended[:, -1] = weights[:, -1]
-    model.leaves = [_leaf(row) for row in extended]
-    return model
-
-
-class _Kernel:
-    def __init__(self, workers: int):
-        try:
-            self.evaluate = import_module("_xco_native").evaluate
-        except ModuleNotFoundError as error:
-            raise ImportError(
-                "CVRP50 training needs xco-native: pip install ./packages/xco/native"
-            ) from error
-        self.workers = workers
-
-    def costs(self, key: list[int], trees: np.ndarray, n: int) -> np.ndarray:
-        """3-D trees cross a shared batch; 4-D trees specify a rule per case."""
-        rng = np.random.default_rng(key)
-        xy = rng.random((n, 51, 2))
-        demand = rng.integers(1, 10, (n, 51)).astype(float)
-        demand[:, 0] = 0
-        distance = np.linalg.norm(xy[:, :, None, :] - xy[:, None, :, :], axis=-1)
-        costs, _ = self.evaluate(distance, demand, 40, trees, self.workers)
-        return costs
-
-    def paired(self, key: list[int], trees: np.ndarray) -> np.ndarray:
-        """Both perturbations see the same fresh case. Return positive for a plus win."""
-        plus, minus = self.costs(key, trees, trees.shape[1])
-        return normalized_gap(minus - plus)
-
-
-def _initial() -> np.ndarray:
-    """Initial scores for insertion (left) and opening (right)."""
-    # Row zero tests new_route. A leaf row is [-1, slopes..., intercept].
-    rows = np.zeros((3, len(_BASE) + 2))
-    rows[0, :4] = [_BASE.index("new_route"), 0.5, 1, 2]
-    rows[1, :3] = [-1, -2, 3]  # 3 * depot_dist - 2 * delta
-    rows[2, :3] = [-1, 0, 1]  # depot_dist
-    return rows
-
-
-def _warm_start(kernel: _Kernel, seed: int, steps: int, batch: int) -> np.ndarray:
-    rows = _initial()
-    scale = np.zeros_like(rows)
-    scale[1:, 1:] = _scales(_BASE)
-    average = rows.copy()
-    for step in range(1, steps + 1):
-        key = [seed, 15201001, step]
-        noise = np.random.default_rng([*key, 1]).standard_normal((batch, *rows.shape))
-        decay = 1 - 0.86 * step / steps
-        shift = scale * noise * decay * 0.26
-        gap = kernel.paired(key, np.stack([rows + shift, rows - shift]))
-        rows += 0.037 * decay * scale * np.einsum("i,ijk->jk", gap, noise)
-        average += max(0.025, 1 / step) * (rows - average)
-    return average[1:, 1:]
 
 
 def _pack(model: Rule) -> np.ndarray:
@@ -203,19 +129,17 @@ def _thresholds(values: np.ndarray, minimum: int) -> list[float]:
     return [float((values[i - 1] + values[i]) / 2) for i in sorted(indices)]
 
 
-def _proposals(
-    problem: CVRPEmpty, model: Rule, cases: list[CVRPInstance], group: int
-) -> list[_Cut]:
-    """Collect the four most competitive moves at every step of each training case."""
-    policy = XCOPolicy(problem, model)
+def _proposals(model: Rule, cases: list, group: int) -> list[_Cut]:
+    """Use the four most competitive moves at every step of each training case."""
     samples = []
-
-    def observe(concepts: np.ndarray, scores: np.ndarray) -> None:
-        top = np.argsort(-scores, kind="stable")[:4]
-        samples.append(concepts[top][:, policy.columns])
-
     for case in cases:
-        rollout(problem, case, policy.score, observe=observe)
+        policy = routing_policy(case, model)
+
+        def observe(concepts: np.ndarray, scores: np.ndarray, columns=policy.columns) -> None:
+            top = np.argsort(-scores, kind="stable")[:4]
+            samples.append(concepts[top][:, columns])
+
+        rollout(policy.problem, case, policy.score, observe=observe)
     rows = np.concatenate(samples).astype(np.float32).astype(float)
     ids = model.apply(rows)
     cuts = []
@@ -232,158 +156,53 @@ _SPLIT_SAMPLES = 24
 _SCREEN_BATCHES = (32, 128, 512, 1024)
 
 
-def _discover(kernel: _Kernel, parent: Rule, seed: int) -> list[_Cut]:
-    """Screen split predicates by complete greedy costs on fresh training cases."""
-    problem = CVRPEmpty(50, 40)
-    problem.need = set(parent.names)
+@dataclass(frozen=True)
+class Screen:
+    probes: int
+    rounds: tuple[int, ...]
+
+
+def _discover(
+    kernel: Evaluator, parent: Rule, seed: int, screen: Screen
+) -> tuple[list[_Cut], list[dict]]:
+    """Screen predicates by complete greedy costs. Discard all temporary offsets."""
     probe = parent
-    cuts = []
+    cuts, history = [], []
     for index, group in enumerate((0, 1, 0, 1, 0)):
-        rng = np.random.default_rng([seed, 15206002, index])
-        candidates = _proposals(
-            problem, probe, [problem.sample(rng) for _ in range(_SPLIT_SAMPLES)], group
+        before = kernel.scored
+        cases, batches = kernel.task.screening(
+            [seed, 15206002, index], screen.probes, screen.rounds
         )
+        candidates = _proposals(probe, cases, group)
+        kernel.scored += len(cases)
         if not candidates:
-            raise ValueError(f"No eligible split at stage {index + 1}")
-        for count in _SCREEN_BATCHES:
-            batch = [problem.sample(rng) for _ in range(count)]
+            raise ValueError(f"No eligible predicate at stage {index + 1}")
+        sizes = []
+        for batch in batches:
+            sizes.append(len(candidates))
             trees = np.stack([_pack(_split(probe, cut)) for cut in candidates])
-            costs, _ = kernel.evaluate(
-                np.stack([c.D for c in batch]),
-                np.stack([c.demand for c in batch]),
-                40,
-                trees,
-                kernel.workers,
-            )
-            order = np.argsort(costs.mean(1), kind="stable")
+            totals = kernel.evaluate(batch, trees).sum(axis=1)
+            # Fleet is identically zero outside VRPTW. Preserve historical stable ties.
+            order = np.lexsort((totals[:, 1], totals[:, 0]))
             candidates = [candidates[i] for i in order[: max(2, len(candidates) // 8)]]
-        probe = _split(probe, candidates[0])
-        # The temporary score offsets help find later cuts, not initialize training.
-        cuts.append(replace(candidates[0], shift=0.0))
-    return cuts
-
-
-class _ResidualLayout:
-    """The split predicates stay fixed while the leaf logits specialize."""
-
-    def __init__(self, model: Rule) -> None:
-        self.rows = _pack(model)
-        self.leaves = np.flatnonzero(self.rows[:, 0] == -1)
-        self.groups = _groups(self.rows)
-        self.scale = _scales(model.names)[self.groups]
-        self.base = self.rows[self.leaves, 1:]
-
-    def coefficients(self, params: np.ndarray) -> np.ndarray:
-        # Both groups have the same marginal perturbation variance at every leaf.
-        local = 0.45
-        shared = np.sqrt(1 - local**2)
-        offsets = shared * params[..., self.groups, :] + local * params[..., 2:, :]
-        return self.base + self.scale * offsets
-
-    def pair(self, params: np.ndarray, shift: np.ndarray) -> np.ndarray:
-        trees = np.broadcast_to(self.rows, (2, len(shift), *self.rows.shape)).copy()
-        trees[0][:, self.leaves, 1:] = self.coefficients(params + shift)
-        trees[1][:, self.leaves, 1:] = self.coefficients(params - shift)
-        return trees
+        cut = candidates[0]
+        probe = _split(probe, cut)
+        cuts.append(replace(cut, shift=0.0))
+        history.append(
+            dict(
+                leaf=cut.leaf,
+                concept=probe.names[cut.column],
+                threshold=cut.threshold,
+                probe_shift=cut.shift,
+                candidates=sizes,
+                screening=kernel.scored - before,
+            )
+        )
+    return cuts, history
 
 
 def _schedule(cuts: list[_Cut], steps: int) -> dict[int, _Cut]:
     return {1 + 3 * i * steps // 20: cut for i, cut in enumerate(cuts)}
-
-
-def _specialize(
-    kernel: _Kernel, parent: Rule, cuts: list[_Cut], seed: int, steps: int, batch: int
-) -> Rule:
-    """Learn two common updates and regularized per-leaf deviations."""
-    schedule = _schedule(cuts, steps)
-    model = parent
-    # The first two rows are shared by all insertions and all openings, respectively.
-    params = np.zeros((4, len(model.names) + 1))
-    average = params.copy()
-    columns = [list(_SCALES).index(name) for name in model.names] + [len(_SCALES)]
-    layout = _ResidualLayout(model)
-
-    for step in range(1, steps + 1):
-        if step in schedule:
-            cut = schedule[step]
-            model = _split(model, cut)
-            # Both children start at their parent's current score and moving average.
-            i = 2 + cut.leaf
-            params = np.insert(params, i, params[i], axis=0)
-            average = np.insert(average, i, average[i], axis=0)
-            layout = _ResidualLayout(model)
-        key = [seed, 15206001, step]
-        # Use the same directions for shared concepts in the 20- and 21-column arms.
-        noise = np.random.default_rng([*key, 1]).standard_normal(
-            (batch, len(params), len(_SCALES) + 1)
-        )
-        noise = np.take(noise, columns, axis=-1)
-        decay = 1 - 0.86 * step / steps
-        shift = 0.085 * decay * noise
-        gap = kernel.paired(key, layout.pair(params, shift))
-        rate = 0.012 * decay
-        params += rate * np.einsum("i,ijk->jk", gap, noise)
-        params[2:] /= 1 + 2 * rate * 0.05
-        average += max(0.025, 1 / step) * (params - average)
-    model.leaves = [_leaf(row) for row in layout.coefficients(average)]
-    return model
-
-
-def _cma_stage(
-    kernel: _Kernel,
-    rows: np.ndarray,
-    names: list[str],
-    key: list[int],
-    start: int,
-    stop: int,
-    batch: int,
-    sigma: float,
-) -> np.ndarray:
-    """Optimize active coefficients of one fixed topology on shared CVRP50 batches."""
-    leaves = np.flatnonzero(rows[:, 0] == -1)
-    base = rows[leaves, 1:]
-    groups = _groups(rows)
-    scale = _scales(names)[groups]
-    leaf, column = np.nonzero(scale)
-    # Match the shared/local covariance of the residual perturbations without
-    # evolving redundant coordinates or the frozen opening features.
-    group = groups[leaf]
-    common = (group[:, None] == group) & (column[:, None] == column)
-    factor = np.linalg.cholesky((1 - 0.45**2) * common + 0.45**2 * np.eye(len(leaf)))
-
-    def decode(points: np.ndarray) -> np.ndarray:
-        values = np.broadcast_to(base, (len(points), *base.shape)).copy()
-        values[:, leaf, column] += (points @ factor.T) * scale[leaf, column]
-        return values
-
-    def losses(step: int, points: np.ndarray) -> np.ndarray:
-        trees = np.broadcast_to(rows, (len(points), *rows.shape)).copy()
-        trees[:, leaves, 1:] = decode(points)
-        return kernel.costs([*key, start + step - 1], trees, batch).mean(1)
-
-    mean = cma_mean(
-        losses,
-        dimension=len(leaf),
-        steps=stop - start,
-        sigma=sigma,
-        rng=np.random.default_rng([*key, start, 2]),
-    )
-    return decode(mean[None])[0]
-
-
-def _cma_specialize(
-    kernel: _Kernel, parent: Rule, cuts: list[_Cut], seed: int, steps: int, batch: int
-) -> Rule:
-    """Start a new covariance at each split, inheriting both child logits."""
-    schedule = _schedule(cuts, steps)
-    model = parent
-    for start, stop in zip(schedule, [*list(schedule)[1:], steps + 1], strict=True):
-        model = _split(model, schedule[start])
-        weights = _cma_stage(
-            kernel, _pack(model), model.names, [seed, 15206001], start, stop, batch, 0.085
-        )
-        model.leaves = [_leaf(row) for row in weights]
-    return model
 
 
 def train_insertion(
@@ -402,16 +221,17 @@ def train_insertion(
         raise ValueError("Choose 20 or 21 insertion concepts")
     if updates < 14 or batch < 1 or seed < 0 or not 1 <= workers <= 128:
         raise ValueError("Use >=14 updates, positive batch, nonnegative seed and 1 to 128 workers")
-    kernel = _Kernel(workers)
-    warmup = updates // 2
-    if optimizer == "cma-es":
-        weights = _cma_stage(
-            kernel, _initial(), _BASE, [seed, 15201001], 1, warmup + 1, batch, 0.26
-        )
-    else:
-        weights = _warm_start(kernel, seed, warmup, batch)
-    names = [name for name in _SCALES if width == 21 or name != "gs_mutual"]
-    parent = _parent(weights, names)
-    cuts = _discover(kernel, parent, seed)
-    specialize = _cma_specialize if optimizer == "cma-es" else _specialize
-    return specialize(kernel, parent, cuts, seed, updates - warmup, batch)
+    # Delay the import: the common trainer also uses these packed-rule primitives.
+    from .tree import _fit
+
+    return _fit(
+        "cvrp",
+        seed,
+        optimizer,
+        "full" if width == 21 else "no_mutual",
+        updates,
+        batch,
+        workers,
+        Screen(_SPLIT_SAMPLES, _SCREEN_BATCHES),
+        None,
+    )

@@ -13,6 +13,7 @@ from xco.optim import OPTIMIZERS
 from xco.tree import BUDGET, SMOKE_BUDGET, arms
 from xco.tree_data import TASKS
 
+from .controls import CONTROLS, regret3, savings
 from .panels import Case
 
 
@@ -32,9 +33,9 @@ def jobs(problem: str, smoke: bool, workers: int, optimizer: str = "both") -> li
     if optimizer not in (*OPTIMIZERS, "both"):
         raise ValueError(f"Unknown optimizer: {optimizer}")
     construction = TASKS[problem].construction
-    result = [Job(method, None, construction, {}) for method in ("farthest", "regret")]
-    for seed in range(6, 7 if smoke else 16):
-        for arm in arms(problem):
+    result = [Job(method, None, construction, {}) for method in CONTROLS[problem]]
+    for arm in arms(problem):
+        for seed in range(6, 7 if smoke else 16):
             for opt in OPTIMIZERS if optimizer == "both" else (optimizer,):
                 params = dict(
                     problem=problem,
@@ -90,7 +91,14 @@ def check_model(job: Job, folder: Path) -> str:
     if not metadata.exists():
         raise ValueError(f"Train {job.name} first: missing {metadata}")
     record = json.loads(metadata.read_text())
-    if record["history"][-1]["scored"] != job.parameters["budget"]:
+    history = record["history"]
+    fitting = sum(r["fitting"] for r in history)
+    screening = sum(r["screening"] for r in history)
+    if (
+        fitting != job.parameters["budget"]
+        or history[-1]["scored"] != fitting + screening
+        or screening != sum(d["screening"] for d in history[-1]["discovery"])
+    ):
         raise ValueError(f"Incomplete training budget: {metadata}")
     expected = record["sha256"]
     if digest(path) != expected:
@@ -101,7 +109,13 @@ def check_model(job: Job, folder: Path) -> str:
 def baseline(method: str, case: Case) -> xco.Solution:
     instance = case.instance
     n = len(instance.xy)
-    if isinstance(instance, xco.routing.TSPInstance):
+    if method in ("cw", "generalized") and isinstance(instance, xco.routing.CVRPInstance):
+        routes = savings(instance, generalized=method == "generalized")
+    elif method == "regret3" and isinstance(instance, xco.routing.TimeWindowInstance):
+        routes = regret3(instance, case.limit)
+    elif method not in ("farthest", "regret"):
+        raise ValueError(f"Unsupported control {method!r} for {case.panel}")
+    elif isinstance(instance, xco.routing.TSPInstance):
         problem = xco.TSPInsertion(n)
         tour = problem.baseline(instance) if method == "farthest" else problem.regret(instance)
         routes = [tour[1:]]

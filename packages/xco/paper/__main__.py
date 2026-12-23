@@ -9,20 +9,21 @@ import subprocess
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict
 from importlib.metadata import version
+from itertools import zip_longest
 from pathlib import Path
 
 from xco.optim import OPTIMIZERS, POPULATION
 from xco.tree import BLOCK, PAIRS
 from xco.tree_data import TASKS
 
-from . import panels, study, worker
+from . import confirmation, panels, study, worker
 from .interpret import interpret_study
 from .report import report
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 DEFAULT = Path("outputs/xco-paper")
-PROTOCOL = "model-tree-v1"
+PROTOCOL = "residual-v2"
 
 
 def initialize(root: Path, problem: str, args: argparse.Namespace, jobs: list[study.Job]) -> None:
@@ -48,8 +49,14 @@ def initialize(root: Path, problem: str, args: argparse.Namespace, jobs: list[st
         block=BLOCK,
         paired_directions=PAIRS,
         population=POPULATION,
-        initialization="zeros",
+        initialization="geometric (except zero arm)",
+        budget_unit="coefficient fitting constructions; screening counted separately",
+        parent_concepts=TASKS[problem].base_names,
+        main_leaves=[2, 3, 4, 5, 6, 7],
         training_size=50,
+        cvrp50_confirmation=confirmation.plan(args.profile == "smoke")
+        if problem == "cvrp"
+        else None,
         context=TASKS[problem].context,
         objective="fleet_then_distance" if problem == "vrptw" else "distance",
         training_starts=1,
@@ -87,7 +94,7 @@ def run(args: argparse.Namespace) -> None:
     cases = {}
     for problem in args.problems:
         panel = []
-        if args.stage != "train":
+        if args.stage not in ("train", "confirm"):
             if not args.synthetic_only:
                 panel = panels.literature(problem, args.cache, smoke=smoke, offline=args.offline)
                 print(f"{problem}: {len(panel)} published cases verified", flush=True)
@@ -103,10 +110,15 @@ def run(args: argparse.Namespace) -> None:
     # Interleave the three tasks and the two optimizers. Never write one job twice.
     tasks = [
         (p, job, folder / p)
-        for group in zip(*jobs.values(), strict=True)
+        for group in zip_longest(*jobs.values())
         for p, job in zip(jobs, group, strict=True)
+        if job is not None
     ]
-    phases = ["train", "infer", "report", "interpret"] if args.stage == "all" else [args.stage]
+    phases = (
+        ["main", "confirm", "ablations", "infer", "report", "interpret"]
+        if args.stage == "all"
+        else [args.stage]
+    )
     worker.set_cases(cases)
     pool = (
         ProcessPoolExecutor(args.parallel, initializer=worker.set_cases, initargs=(cases,))
@@ -114,13 +126,25 @@ def run(args: argparse.Namespace) -> None:
         else None
     )
     try:
-        for stage in phases:
-            print(f"=== {stage} ===", flush=True)
+        for phase in phases:
+            print(f"=== {phase} ===", flush=True)
+            if phase == "confirm":
+                if "cvrp" in jobs:
+                    confirmation.confirm(
+                        folder / "cvrp",
+                        jobs["cvrp"],
+                        smoke,
+                        min(128, args.parallel * args.workers),
+                    )
+                continue
+            stage = "train" if phase in ("main", "ablations") else phase
             if stage == "report":
                 for problem in jobs:
                     report(folder / problem, jobs[problem], cases[problem])
                 continue
             work = [task for task in tasks if stage == "infer" or task[1].seed is not None]
+            if phase in ("main", "ablations"):
+                work = [t for t in work if t[1].method.endswith(".full") == (phase == "main")]
             if pool is None:
                 for task in work:
                     worker.run_job(stage, *task)
@@ -128,7 +152,7 @@ def run(args: argparse.Namespace) -> None:
                 futures = [pool.submit(worker.run_job, stage, *task) for task in work]
                 for done, future in enumerate(as_completed(futures), 1):
                     future.result()
-                    print(f"{stage} {done}/{len(work)}", flush=True)
+                    print(f"{phase} {done}/{len(work)}", flush=True)
             if stage == "interpret":
                 for problem in jobs:
                     interpret_study(folder / problem, jobs[problem], cases[problem])
@@ -149,7 +173,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("profile", choices=("smoke", "paper"))
     parser.add_argument("--optimizer", choices=("both", *OPTIMIZERS), default="both")
     parser.add_argument(
-        "--stage", choices=("fetch", "train", "infer", "report", "interpret", "all"), default="all"
+        "--stage",
+        choices=("fetch", "train", "confirm", "infer", "report", "interpret", "all"),
+        default="all",
     )
     parser.add_argument(
         "--problems", nargs="+", choices=list(panels.PANELS), default=list(panels.PANELS)
@@ -171,6 +197,8 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("Each problem can appear only once")
     if not 1 <= args.workers <= 128 or not 1 <= args.parallel <= 128:
         parser.error("Choose between 1 and 128 workers and parallel jobs")
+    if args.stage == "confirm" and "cvrp" not in args.problems:
+        parser.error("The large savings comparison requires CVRP")
     if args.stage == "fetch" and args.synthetic_only:
         parser.error("Nothing to download for synthetic-only panels")
     try:

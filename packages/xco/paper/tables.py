@@ -88,9 +88,29 @@ def tables(folder: Path, jobs: dict[str, list[Job]]) -> None:
         "A VRPTW total requires a fully feasible panel; compare distance only at equal fleet size. "
         "MSX counts named concepts on trade-offs; the structure columns include all constructions.",
         "",
-        "## Main models and deterministic controls",
-        "",
     ]
+    large = folder / "cvrp" / "confirmation" / "comparisons.csv"
+    if "cvrp" in jobs and large.is_file():
+        lines += [
+            "## CVRP50 against savings (full rules only)",
+            "",
+            "Negative differences favour XCO. Intervals resample seeds and cases. Only the holdout is new.",
+            "",
+            "| Panel | Cases | Method | Reference | Distance | Reference distance | Delta % | Absolute difference [95% interval] |",
+            "|---|---:|---|---|---:|---:|---:|---|",
+        ]
+        with large.open() as f:
+            for row in csv.DictReader(f):
+                interval = (
+                    f"[{float(row['lo95']):.5f}, {float(row['hi95']):.5f}]" if row["lo95"] else ""
+                )
+                lines.append(
+                    f"| {row['panel']} | {row['cases']} | {row['method']} | {row['control']} | "
+                    f"{float(row['distance']):.5f} | {float(row['baseline']):.5f} | "
+                    f"{float(row['delta_pct']):.3f} | {float(row['delta']):.5f} {interval} |"
+                )
+        lines.append("")
+    lines.extend(["## Main models and deterministic controls", ""])
     for title, main in [("", True), ("## Retrained ablations", False)]:
         if title:
             lines.extend(["", title, ""])
@@ -101,7 +121,7 @@ def tables(folder: Path, jobs: dict[str, list[Job]]) -> None:
             ]
         )
         for r in results:
-            if (r["method"].endswith(".full") or r["method"] in ("farthest", "regret")) != main:
+            if (r["method"].endswith(".full") or "." not in r["method"]) != main:
                 continue
             values = [
                 r["problem"],

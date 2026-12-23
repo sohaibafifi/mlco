@@ -1,52 +1,54 @@
-# XCO · model-tree-v1
+# XCO · residual-v2
 
-[Launch and reproduce](README.md) · [Trainer](../src/xco/tree.py) · [Study plan](study.py)
+[Reproduction](README.md) · [Common trainer](../src/xco/tree.py) · [Fit matrix](study.py) · [Controls](controls.py)
 
-This matrix describes the frozen design, not an outcome table. `RESULTS.md`
-is generated from the completed campaign. [Earlier measurements](HISTORICAL.md)
-use other protocols and are never inputs to this one.
+This is the design, not a result table. The runner writes measured values to
+`RESULTS.md`. Revision `1d04545` preserves the earlier zero-initialized
+`model-tree-v1` study. Its fits and the [historical reports](HISTORICAL.md)
+are never used as training inputs.
 
 | Property | TSP | CVRP | VRPTW |
 |---|---|---|---|
-| Main model | Adaptive model tree | Adaptive model tree | Adaptive model tree |
-| Linear leaves | 2–7 | 2–7 | 2–7 |
-| Initial context | Progress ≤ 0.5 | Opening a route? | Opening a route? |
-| Scored concepts | 12 | 21 | 39 |
-| Start state | City 0 and its farthest neighbour | Empty | Empty |
+| Main model | Residual model tree | Residual model tree | Residual model tree |
+| Affine leaves | 2 → 7 | 2 → 7 | 2 → 7 |
+| Root | Progress ≤ 0.5 | Opening a route? | Opening a route? |
+| Parent → final concepts | 11 → 12 | 15 → 21 | 32 → 39 |
+| Initial state | City 0 and its farthest neighbour | Empty | Empty |
 | Training sample | Uniform, 50 cities | Uniform, 50 customers, Q=40 | Solomon-inspired, 50 customers |
 | Objective | Tour distance | Total distance | Fleet, then distance |
-| Removed concept group | Regret | Mutual preference | Seven temporal impact features |
-| Synthetic test cases | 128 × 2 sizes | 128 × 2 sizes | 128 × 2 sizes |
+| Feature ablation | `no_regret` | `no_mutual` | `no_impact` |
 | Published cases | TSPLIB 20 | CVRPLIB A/B/X 60 | Solomon 56 + Homberger 60 |
-| Fits | 140 | 140 | 140 |
-| Scored test solutions incl. controls | 39,192 | 44,872 | 52,824 |
+| Synthetic test cases | 128 × 2 sizes | 128 × 2 sizes | 128 × 2 sizes |
+| Controls beyond farthest and regret insertion | None | Clarke–Wright, Generalized Savings | Parallel regret-3 |
+| Main fits + ablations | 20 + 140 | 20 + 140 | 20 + 140 |
+| Standard test solutions incl. controls | 44,712 | 51,824 | 60,636 |
 
-Every task has the same two optimizers, paired DFO and CMA-ES, the same ten
-seeds (6–15), zero initialization, and 128,000 training constructions per fit,
-including the cost of testing decision-tree branches. No existing rule is loaded.
+Every arm uses both optimizers and all ten seeds (6–15). Each fit spends
+256,000 constructions on the parent and 256,000 on residuals. The cost of
+learning the five branch conditions varies and is reported separately.
 
-| Arm | What changes relative to the main model? |
+| Arm | Change relative to `full` |
 |---|---|
-| `full` | Main result: common two-leaf initialization, up to five accepted branches |
-| `linear` | One affine scorer, no branch |
+| `full` | Geometric initialization, five learned predicates, shared and regularized leaf corrections |
+| `linear` | One affine scorer throughout |
 | `fixed2` | Only the initial context |
-| `fixed4` | Four prespecified leaves |
-| `fixed7` | Seven prespecified leaves |
-| `independent` | Adaptive tree, no shared component in the perturbations |
-| `no_regret` / `no_mutual` / `no_impact` | Retrain without the task-specific concepts listed above |
+| `fixed4` | Two prespecified extra predicates |
+| `fixed7` | Five prespecified extra predicates |
+| `independent` | Remove the shared residual, retain inheritance and individual shrinkage |
+| `zero` | Start all parent coefficients at zero |
+| Task-specific feature ablation | Omit regret, reciprocal preference or seven temporal impact features, respectively |
 
-The campaign fits **420 rules**, evaluates **136,888 test solutions** (including
-1,928 deterministic controls), and explains all **134,960 learned predictions**.
-The two standalone controls are farthest and regret insertion. Each is evaluated
-once per case, not once per optimizer. Every policy returns the state after the
-last insertion. Neither vehicle problem uses a giant tour or Prins' Split.
+The standard panel yields **157,172 solutions** including 2,932 control runs.
+The interpreter replays all 154,240 learned constructions. The additional
+CVRP50 comparison evaluates the 20 full rules and two savings controls on
+two disjoint streams of 10,000 cases each (440,000 constructions). Read
+`cvrp/confirmation/comparisons.csv` for that comparison. Only `holdout` is new.
 
-**Limits.** Capacity and time windows are checked. The constructors do not
-guarantee a prescribed fleet size. The reports count failures and never use an
-invalid solution to claim a distance improvement. Published panels have been
-examined before. A smoke run only checks the pipeline.
+XCO returns the last insertion state unchanged. No model selection, restart,
+giant tour, route repair or local search. Fixed-fleet feasibility is measured,
+not guaranteed. Compare distance on common feasible cases only.
 
 ```bash
-python3 packages/xco/paper/status.py                    # progress of the default run
-cat outputs/xco-paper/model-tree-v1/paper/both/RESULTS.md  # after completion
+python3 packages/xco/paper/status.py
+cat outputs/xco-paper/residual-v2/paper/both/RESULTS.md
 ```

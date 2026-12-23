@@ -9,8 +9,8 @@ import numpy as np
 from scipy.spatial import ConvexHull
 
 from . import vrptw_data
-from .insertion import _FIXED_OPENING, _SCALES
-from .routing import CVRPInstance, TSPInsertion, TSPInstance
+from .insertion import _BASE, _FIXED_OPENING, _SCALES
+from .routing import CVRPEmpty, CVRPInstance, TSPInsertion, TSPInstance
 from .routing.time_insertion import IMPACT
 from .vrptw import _OPENING, _SLOPES, COLUMNS
 
@@ -44,6 +44,41 @@ class Task:
     @property
     def context(self) -> str:
         return "progress" if self.construction == "tsp" else "new_route"
+
+    @property
+    def base_names(self) -> list[str]:
+        """Delay the partner, impact or regret features until after parent training."""
+        if self.construction == "cvrp_empty":
+            return list(_BASE)
+        return [n for n in self.names if n not in self.omit]
+
+    def scales_for(self, names: list[str], groups: np.ndarray, *, linear: bool) -> np.ndarray:
+        scale = np.array(self.scales)[[self.names.index(n) for n in names] + [-1]]
+        scales = np.tile(scale, (len(groups), 1))
+        if linear:
+            if "new_route" in names:
+                scales[0, names.index("new_route")] = 1.0
+            scales[0, -1] = 0
+        else:
+            scales[groups == 1] *= [float(n not in self.opening_constants) for n in names] + [1.0]
+        return scales
+
+    def screening(self, key: list[int], probes: int, rounds: tuple[int, ...]):
+        """Fresh discovery streams. CVRP originally drew coordinates, then demands per case."""
+        if self.construction != "cvrp_empty":
+            return self.probes([*key, 0], probes), [
+                self.sample([*key, phase], count) for phase, count in enumerate(rounds, 1)
+            ]
+        rng = np.random.default_rng(key)
+        problem = CVRPEmpty(50, 40)
+        cases = [problem.sample(rng) for _ in range(probes)]
+        batches = []
+        for count in rounds:
+            batch = [problem.sample(rng) for _ in range(count)]
+            batches.append(
+                (np.stack([c.D for c in batch]), np.stack([c.demand for c in batch]), 40)
+            )
+        return cases, batches
 
     def sample(self, key: list[int], count: int):
         """Native arrays for one training batch. No benchmark inputs or expert labels."""
@@ -99,11 +134,16 @@ class Evaluator:
         self.task = task
         self.workers = workers
         self.columns = np.array([task.names.index(name) for name in names])
+        # The CVRP kernel has dedicated 15-, 20- and 21-column specializations.
+        self.compact = task.construction == "cvrp_empty" and names in (
+            task.base_names,
+            [n for n in task.names if n not in task.omit],
+        )
         self.scored = 0
 
     def _expand(self, trees: np.ndarray) -> np.ndarray:
         """Ablated concepts cannot score or branch. Restore only the kernel's column layout."""
-        if len(self.columns) == len(self.task.names):
+        if self.compact or len(self.columns) == len(self.task.names):
             return trees
         padded = np.zeros((*trees.shape[:-1], len(self.task.names) + 2))
         padded[..., 0] = trees[..., 0]
@@ -116,7 +156,9 @@ class Evaluator:
         return padded
 
     def score(self, key: list[int], count: int, trees: np.ndarray) -> np.ndarray:
-        batch = self.task.sample(key, count)
+        return self.evaluate(self.task.sample(key, count), trees)
+
+    def evaluate(self, batch: tuple, trees: np.ndarray) -> np.ndarray:
         args = (*batch, self._expand(trees), self.workers)
         if self.task.construction == "cvrptw_empty":
             distances, routes, _ = self.native.evaluate_tw(*args, False)

@@ -31,6 +31,9 @@ def status(root: Path) -> str:
     if len(lines) == 1:
         raise SystemExit(f"No job manifests in {root}")
     lines.append("Learned rules only. Each count represents a completed file.")
+    comparison = root / "cvrp/confirmation/comparisons.csv"
+    if comparison.exists():
+        lines.append(f"CVRP50 vs savings: {comparison}")
     if (root / "RESULTS.md").exists():
         lines.append(f"Tables: {root / 'RESULTS.md'}")
     return "\n".join(lines)
@@ -39,6 +42,6 @@ def status(root: Path) -> str:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "folder", nargs="?", type=Path, default=Path("outputs/xco-paper/model-tree-v1/paper/both")
+        "folder", nargs="?", type=Path, default=Path("outputs/xco-paper/residual-v2/paper/both")
     )
     print(status(parser.parse_args().folder))
