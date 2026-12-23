@@ -129,6 +129,8 @@ def predictions(root: Path, job: Job, cases: list[Case]):
     with path.open() as stream:
         for line, case in zip(stream, cases, strict=True):
             record = json.loads(line)
+            if record.get("backend") != job.backend:
+                raise ValueError(f"Wrong inference backend in {path}")
             if (record["panel"], record["name"], record["rule"], record["job"]) != (
                 case.panel,
                 case.name,

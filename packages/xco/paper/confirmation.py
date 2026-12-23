@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 import xco
+from xco import native as inference
 from xco.insertion import _pack
 from xco.tree_data import TASKS
 
@@ -26,7 +27,7 @@ def plan(smoke: bool) -> dict:
     return dict(streams=SMOKE_STREAMS if smoke else STREAMS, count=2 if smoke else 10000)
 
 
-def _panel(seed: int, n: int, rules: list[xco.Rule], workers: int):
+def _panel(seed: int, n: int, rules: list[xco.Rule], workers: int, *, backend: str = "python"):
     """One native pass per rule and instance. Recheck every route with the Python validator."""
     native = import_module("_xco_native")
     generator = xco.CVRP(50, 40)
@@ -41,8 +42,12 @@ def _panel(seed: int, n: int, rules: list[xco.Rule], workers: int):
         objective, encoded = native.evaluate(distance, demand, 40, trees, workers)
         for j, case in enumerate(cases):
             col = start + j
+            instance = inference.prepare(case) if backend == "native" else None
             for i, method in enumerate(CONTROLS):
-                solution = savings(case, generalized=method == "generalized")
+                if instance is not None:
+                    solution = instance.baseline(method).routes
+                else:
+                    solution = savings(case, generalized=method == "generalized")
                 flat = [node for tour in solution for node in [*tour, 0]]
                 routes[i, col, : len(flat)] = flat
                 costs[i, col] = xco.validate_routes(case, solution)
@@ -95,14 +100,14 @@ def confirm(root: Path, jobs: list[Job], smoke: bool, workers: int) -> None:
     for panel, seed in design["streams"].items():
         path = folder / f"{panel}.npz"
         meta = path.with_suffix(".json")
-        metadata = dict(seed=seed, count=count, names=names, rules=stamps)
+        metadata = dict(seed=seed, count=count, names=names, rules=stamps, backend=main[0].backend)
         if meta.is_file():
             if json.loads(meta.read_text()) != dict(plan=metadata, sha256=digest(path)):
                 raise ValueError(f"Changed confirmation data or models: {path}")
             with np.load(path) as saved:
                 costs = saved["distance"]
         else:
-            costs, routes = _panel(seed, count, rules, workers)
+            costs, routes = _panel(seed, count, rules, workers, backend=main[0].backend)
             with path.with_suffix(".tmp").open("wb") as stream:
                 np.savez(stream, names=names, distance=costs, routes=routes)
             path.with_suffix(".tmp").replace(path)

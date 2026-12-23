@@ -1,11 +1,11 @@
 [build-system]
-requires = ["scikit-build-core>=0.10", "pybind11>=2.13"]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.13", "nlohmann_json==3.12.0"]
 build-backend = "scikit_build_core.build"
 
 [project]
 name = "xco-native"
-version = "0.2.0"
-description = "Optional C++17 CPU accelerator for XCO TSP, CVRP and CVRPTW insertion policies"
+version = "0.3.0"
+description = "C++17 XCO training kernels, standalone routing solver and constructive controls"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 license = "MIT"

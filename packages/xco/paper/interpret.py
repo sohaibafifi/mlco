@@ -27,7 +27,7 @@ def _profile(root: Path, job: Job, cases: list[Case], rule: xco.Rule):
         if cached:
             counts = xco.DecisionCounts(**records[i])
         else:
-            profile = xco.interpret(case.instance, rule)
+            profile = xco.interpret(case.instance, rule, stable_ranks=job.backend == "native")
             if profile.solution.routes != routes:
                 raise ValueError(f"Interpretation changed the route for {job.name} / {case.name}")
             counts = profile.counts

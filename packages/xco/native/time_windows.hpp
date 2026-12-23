@@ -1,48 +1,52 @@
 #pragma once
 
+#include "workspace.hpp"
+#include "score.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
 namespace xco::tw {
-constexpr int max_customers = 200;
-// Depot and a spare slot for the closing edge of a full-length route.
-constexpr int N = max_customers + 2;
-
-struct Workspace {
-  int routes[N][N];
-  double early[N][N], late[N][N], restwait[N][N];
-  double savings[N][N], generalized[N][N], detour[N][N], delta[N][2 * N];
+struct Workspace : RouteWorkspace {
+  Matrix<double> early, late, restwait;
+  std::vector<double> ext, sumDe, sumPush, reg;
+  std::vector<int> incompatible, options;
+  explicit Workspace(int n)
+      : RouteWorkspace(n), early(n, n + 1), late(n, n + 1), restwait(n, n + 1), ext(n), sumDe(n),
+        sumPush(n), reg(n), incompatible(n), options(n) {}
 };
 
 // One parallel, empty-start construction. The final row is the depot self-loop.
 constexpr int Features = 39;
 constexpr int Trace = Features + 5;
-double run(int n, const double *D, const double *d, double Q, const double *tree, int *out,
-           Workspace &work, double *audit) {
+inline double run(int n, const double *D, const double *d, double Q, Scorer scorer, int *out,
+                  Workspace &work, double *audit, double tolerance = 0) {
   const double *ready = d + n, *due = ready + n, *service = due + n;
-  const double H = due[0], tol = 1e-9 * H;
+  const double H = due[0] ? due[0] : 1., tol = 1e-9 * H;
+  if (!tolerance) tolerance = tol;
   auto &early = work.early;
   auto &late = work.late;
   auto &restwait = work.restwait;
+  const double limit = Q + 1e-9 * std::max(1., Q);
+  work.reset(n);
   auto &routes = work.routes;
   for (int i = 0; i < n; ++i) {
-    routes[i][0] = routes[i][1] = 0;
     early[i][0] = ready[0];
     early[i][1] = restwait[i][1] = 0.;
   }
   int changed = -1;
   using namespace std;
   constexpr double infinity = numeric_limits<double>::infinity();
-  int len[N] = {};
+  auto &len = work.len;
   auto &S = work.savings;
   auto &G = work.generalized;
   auto &detour = work.detour;
   auto &delta = work.delta;
   double scale = 0;
-  bool placed[N] = {};
-  double load[N] = {};
+  auto &placed = work.placed;
+  auto &load = work.load;
   for (int i = 0; i < n; ++i) {
     double m = infinity;
     for (int j = 0; j < n; ++j) {
@@ -59,8 +63,10 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
   scale = scale > 0 ? scale / n : 1.;
   // External impact: signed mean of the larger order margin, as in eq. 2.7.
   // Incompatibility also accounts for service, depot reachability and return.
-  double ext[N] = {};
-  int incompatible[N] = {};
+  auto &ext = work.ext;
+  auto &incompatible = work.incompatible;
+  fill_n(ext.data(), n, 0.);
+  fill_n(incompatible.data(), n, 0);
   auto pairMargin = [&](int i, int j) {
     return max(due[j] - ready[i], due[i] - ready[j]) - D[i * n + j];
   };
@@ -79,20 +85,21 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
   int nr = 0;
   double cost = 0;
   for (int z = 1; z < n; ++z) {
-    int left[N], m = 0;
+    auto &left = work.left;
+    int m = 0;
     for (int k = 1; k < n; ++k) {
       if (!placed[k]) {
         left[m++] = k;
       }
     }
-    double regret[N];
-    int favorite[N];
+    auto &regret = work.regret;
+    auto &favorite = work.favorite;
     for (int ki = 0; ki < m; ++ki) {
       int k = left[ki], choice = 0;
       double best = 0, second = 0;
       for (int ji = 0; ji < m; ++ji) {
         int j = left[ji];
-        if (j == k || d[k] + d[j] > Q) continue;
+        if (j == k || d[k] + d[j] > limit) continue;
         double gain = G[k][j];
         if (gain > best) {
           second = best;
@@ -112,7 +119,7 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
         int u = routes[r][e], v = routes[r][e + 1];
         early[r][e + 1] = max(ready[v], early[r][e] + service[u] + D[u * n + v]);
       }
-      late[r][len[r] + 1] = H;
+      late[r][len[r] + 1] = due[0];
       restwait[r][len[r] + 1] = 0.;
       for (int e = len[r]; e >= 0; --e) {
         int u = routes[r][e], v = routes[r][e + 1];
@@ -121,27 +128,32 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
             restwait[r][e + 1] + max(0., early[r][e + 1] - early[r][e] - service[u] - D[u * n + v]);
       }
     }
-    late[nr][1] = H;
-    int options[N] = {};
-    double sumDe[N] = {}, sumPush[N] = {}, reg[N] = {};
+    late[nr][1] = due[0];
+    auto &options = work.options;
+    auto &sumDe = work.sumDe, &sumPush = work.sumPush, &reg = work.reg;
+    fill_n(options.data(), n, 0);
+    fill_n(sumDe.data(), n, 0.);
+    fill_n(sumPush.data(), n, 0.);
     // First pass: per-customer best and second-best feasible routes.
-    int fit[N] = {}, pref[N] = {};
-    double bestCost[N] = {}, lost[N] = {}, want[N] = {};
+    work.reset_step(n);
+    auto &fit = work.fit, &pref = work.pref;
+    auto &bestCost = work.bestCost, &lost = work.lost, &want = work.want;
     // Each route contributes len+1 edges. Store all edge costs in O(n^2).
-    int offset[N] = {};
+    auto &offset = work.offset;
     for (int r = 0; r < nr; ++r) offset[r + 1] = offset[r] + len[r] + 1;
     for (int ki = 0; ki < m; ++ki) {
       int k = left[ki];
       double best = infinity, second = infinity;
       double firstTW = infinity, secondTW = infinity;
       for (int r = 0; r <= nr; ++r) {
-        if (load[r] + d[k] <= Q) {
+        if (load[r] + d[k] <= limit) {
           double temp = infinity;
 
           for (int e = 0; e <= len[r]; ++e) {
             int u = routes[r][e], v = routes[r][e + 1];
             double start = max(early[r][e] + service[u] + D[u * n + k], ready[k]);
-            if (start > due[k] + tol || start + service[k] + D[k * n + v] > late[r][e + 1] + tol) {
+            if (start > due[k] + tolerance ||
+                start + service[k] + D[k * n + v] > late[r][e + 1] + tolerance) {
               delta[k][offset[r] + e] = infinity;
               continue;
             }
@@ -184,7 +196,7 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
       double radius = D[k] / scale;
       double extAvg = m > 1 ? ext[k] / ((m - 1) * H) : 0.;
       double bad = m > 1 ? double(incompatible[k]) / (m - 1) : 0.;
-      double meanDe = options[k] ? log1p(sumDe[k] / (options[k] * scale)) : 0.;
+      double meanDe = options[k] ? log1p(max(0., sumDe[k]) / (options[k] * scale)) : 0.;
       double meanPush = options[k] ? log1p(sumPush[k] / (options[k] * scale)) : 0.;
       double iso = infinity;
 
@@ -200,7 +212,7 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
         // Only now suppress the depot self-loop. Regret still compares it.
         if (r == nr && options[k]) continue;
         double after = load[r] + d[k];
-        if (after > Q) {
+        if (after > limit) {
           continue;
         }
         bool usable = false;
@@ -218,15 +230,15 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
         int fits = 0, blocked = 0;
         for (int ji = 0; ji < m; ++ji) {
           int j = left[ji];
-          if (favorite[j] == k && after + d[j] > Q) ++blocked;
-          if (j == k || load[r] + d[j] > Q) {
+          if (favorite[j] == k && after + d[j] > limit) ++blocked;
+          if (j == k || load[r] + d[j] > limit) {
             continue;
           }
           bef = max(bef, max(S[a][j], S[b][j]));
-          if (r < nr && pref[j] == r && after + d[j] > Q) {
+          if (r < nr && pref[j] == r && after + d[j] > limit) {
             opp = max(opp, lost[j]);
           }
-          if (after + d[j] <= Q) {
+          if (after + d[j] <= limit) {
             fits++;
             fa = max(fa, S[a][j]);
             fb = max(fb, S[b][j]);
@@ -245,7 +257,7 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
             int flex = 0;
             for (int ji = 0; ji < m; ++ji) {
               int j = left[ji];
-              if (j == k || after + d[j] > Q) {
+              if (j == k || after + d[j] > limit) {
                 continue;
               }
               double next = min(D[u * n + j] + D[j * n + k] - D[u * n + k],
@@ -272,8 +284,8 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
                                 lost[k] / scale,
                                 double(r == nr),
                                 opp / scale,
-                                fits ? -1. : 0.,  // -1 marks an unevaluated flexibility
-                                fits == 0 && m > 1 ? (Q - after) / Q : 0.};
+                                fits ? -1. : 0., // -1 marks an unevaluated flexibility
+                                fits == 0 && m > 1 ? max(0., Q - after) / Q : 0.};
           double link = max(0., max(G[u][k], G[k][v]));
           x[15] = (detour[u][k] + detour[k][v] - detour[u][v]) / scale;
           x[16] = max(0., G[u][v] - link) / scale;
@@ -312,35 +324,8 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
           double lastK = min(due[k], late[r][e + 1] - service[k] - D[k * n + v]);
           double afterK = min(due[u], lastK - service[u] - D[u * n + k]);
           x[38] = log1p(max(0., before - afterK) / scale);
-          const double *node = tree;
-          while (node[0] >= 0) {
-            int feature = int(node[0]);
-            if (feature == 13 && x[13] < 0) {
-              x[13] = flexibility();
-            }
-            node = tree + (Features + 2) * int(node[2 + (float(x[feature]) > node[1])]);
-          }
-          const double *t = node + 1;
-          double score = t[Features];
-          for (int c = 0; c < 13; ++c) {
-            score += t[c] * x[c];
-          }
-          if (x[13] < 0) {
-            // Its value is in [0,1]. Preserve summation order for the bound
-            // and keep ties for the normal deterministic tie-breaking below.
-            double upper = score + max(0., t[13]);
-            for (int c = 14; c < Features; ++c) {
-              upper += t[c] * x[c];
-            }
-            if (upper < maxscore) {
-              continue;
-            }
-            x[13] = t[13] ? flexibility() : 0.;
-          }
-          for (int c = 13; c < Features; ++c) {
-            score += t[c] * x[c];
-          }
-          if (!isfinite(score)) throw std::overflow_error("Nonfinite insertion score");
+          const double *node;
+          double score = scorer(x, maxscore, flexibility, node);
           // XCOPolicy breaks ties by farthest insertion, then by the last
           // action index (openings are listed after existing routes).
           bool wins = score > maxscore;
@@ -360,9 +345,9 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
           if (wins) {
             if (audit) {
               double *p = audit + (z - 1) * Trace;
-              if (!t[13] && fits) x[13] = flexibility();
+              if (!node[14] && fits) x[13] = flexibility();
               copy(x, x + 39, p);
-              p[39] = double((node - tree) / 41);
+              p[39] = double((node - scorer.tree) / 41);
               p[40] = k;
               p[41] = r;
               p[42] = e;
@@ -410,4 +395,4 @@ double run(int n, const double *D, const double *d, double Q, const double *tree
   return cost;
 }
 
-}  // namespace xco::tw
+} // namespace xco::tw

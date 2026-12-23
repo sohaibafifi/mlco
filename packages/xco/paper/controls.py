@@ -14,7 +14,7 @@ CONTROLS = {
 }
 
 
-def savings(inst: CVRPInstance, *, generalized: bool) -> list[list[int]]:
+def savings(inst: CVRPInstance, *, generalized: bool, stable: bool = False) -> list[list[int]]:
     """Parallel savings with one static ordering, including all capacity-compatible pairs."""
     solver = xco.CVRPMerge(len(inst.D) - 1, inst.Q)
     routes = solver.initial(inst)
@@ -23,12 +23,17 @@ def savings(inst: CVRPInstance, *, generalized: bool) -> list[list[int]]:
     load = inst.demand.tolist()
     pairs = solver.actions(inst, routes)
     i, j = pairs.T
-    d = inst.D / (2 * inst.D.mean() or 1.0)
+    # The native reference uses left-to-right float64 reductions and no BLAS.
+    mean = np.cumsum(inst.D)[-1] / inst.D.size if stable else inst.D.mean()
+    d = inst.D / (2 * mean or 1.0)
     link = d[i, j]
     saving = d[0, i] + d[0, j] - link
     gap = abs(d[0, i] - d[0, j])
-    weights = [1.0, -0.4, 0.4] if generalized else [1.0, 0.0, 0.0]
-    scores = np.stack([saving, link, gap]).T @ np.array(weights)
+    if stable:
+        scores = saving - 0.4 * link + 0.4 * gap if generalized else saving
+    else:
+        weights = [1.0, -0.4, 0.4] if generalized else [1.0, 0.0, 0.0]
+        scores = np.stack([saving, link, gap]).T @ np.array(weights)
     for i, j in pairs[np.lexsort((saving, scores))[::-1]].tolist():
         a, b = ends[i], ends[j]
         if a == 0 or b == 0 or a == j or load[i] + load[j] > inst.Q + 1e-9:

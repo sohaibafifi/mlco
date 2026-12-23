@@ -1,5 +1,8 @@
 #pragma once
 
+#include "workspace.hpp"
+#include "score.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -7,13 +10,19 @@
 #include <stdexcept>
 
 namespace xco::tsp {
-constexpr int N = 64;
+struct Workspace {
+  Matrix<int> crossing;
+  Matrix<double> delta;
+  std::vector<int> order, rank;
+  std::vector<char> used;
+  explicit Workspace(int n) : crossing(n), delta(n), order(n), rank(n), used(n) {}
+};
 constexpr int Width = 12;
 
-// Training only: score the same (unvisited city, cycle edge) pairs as TSPInsertion.
+// Score the same (unvisited city, cycle edge) pairs as TSPInsertion.
 // A crossing count changes only on the edge removed and the two edges inserted.
-double run(int n, const double *D, const double *xy, const double *hull,
-           const double *tree, int *tour) {
+inline double run(int n, const double *D, const double *xy, const double *hull, Scorer scorer,
+                  int *tour, Workspace &work) {
   using namespace std;
   auto dist = [&](int a, int b) { return D[a * n + b]; };
   auto side = [&](int a, int b, int c) {
@@ -34,10 +43,12 @@ double run(int n, const double *D, const double *xy, const double *hull,
   scale = scale > 0 ? scale / n : 1.;
   tour[0] = 0;
   tour[1] = int(max_element(D + 1, D + n) - D);
-  bool used[N] = {};
+  auto &used = work.used;
+  fill(used.begin(), used.end(), 0);
   used[0] = used[tour[1]] = true;
-  int crossing[N][N] = {};
-  double delta[N][N];
+  auto &crossing = work.crossing;
+  crossing.clear();
+  auto &delta = work.delta;
   for (int m = 2; m < n; ++m) {
     double smallest = inf;
     for (int k = 1; k < n; ++k) {
@@ -52,7 +63,7 @@ double run(int n, const double *D, const double *xy, const double *hull,
     double best = -inf, tie = -inf;
     for (int k = 1; k < n; ++k) {
       if (used[k]) continue;
-      int order[N], rank[N];
+      int *order = work.order.data(), *rank = work.rank.data();
       iota(order, order + m, 0);
       sort(order, order + m, [&](int a, int b) {
         return delta[k][a] < delta[k][b] || (delta[k][a] == delta[k][b] && a < b);
@@ -69,16 +80,20 @@ double run(int n, const double *D, const double *xy, const double *hull,
       for (int e = 0; e < (m == 2 ? 1 : m); ++e) {
         int a = tour[e], b = tour[(e + 1) % m];
         double de = delta[k][e];
-        double x[Width] = {de / scale, (de - smallest) / scale, double(rank[e]),
-                           (de - first) / scale, regret / scale, near / scale,
-                           iso / scale, dist(a, b) / scale, min(dist(k, a), dist(k, b)) / scale,
-                           double(min(10, crossing[k][a] + crossing[k][b])), hull[k], double(m) / n};
-        const double *node = tree;
-        while (node[0] >= 0)
-          node = tree + (Width + 2) * int(node[2 + (float(x[int(node[0])]) > node[1])]);
-        double score = node[Width + 1];
-        for (int j = 0; j < Width; ++j) score += node[j + 1] * x[j];
-        if (!isfinite(score)) throw overflow_error("Nonfinite insertion score");
+        double x[Width] = {de / scale,
+                           (de - smallest) / scale,
+                           double(rank[e]),
+                           (de - first) / scale,
+                           regret / scale,
+                           near / scale,
+                           iso / scale,
+                           dist(a, b) / scale,
+                           min(dist(k, a), dist(k, b)) / scale,
+                           double(min(10, crossing[k][a] + crossing[k][b])),
+                           hull[k],
+                           double(m) / n};
+        const double *node;
+        double score = scorer(x, best, [] { return 0.; }, node);
         double secondary = x[5] * 1e6 - x[0];
         if (score > best || (score == best && secondary >= tie)) {
           best = score;
@@ -106,4 +121,4 @@ double run(int n, const double *D, const double *xy, const double *hull,
   if (!isfinite(cost)) throw overflow_error("Nonfinite tour cost");
   return cost;
 }
-}  // namespace xco::tsp
+} // namespace xco::tsp

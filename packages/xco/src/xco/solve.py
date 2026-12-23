@@ -17,6 +17,7 @@ from .routing import (
     TSP,
     Instance,
     TimeWindowInstance,
+    TSPInsertion,
     TSPInstance,
     load_instance,
 )
@@ -32,7 +33,7 @@ class Solution:
     explanations: list[tuple[int, int, str]] | None = None
 
 
-def routing_policy(instance: Instance, rule: Rule) -> XCOPolicy:
+def routing_policy(instance: Instance, rule: Rule, *, stable_ranks: bool = False) -> XCOPolicy:
     """Bind the construction recorded in the rule to a compatible problem."""
     constructor = CONSTRUCTIONS.get(rule.construction)
     if constructor is None:
@@ -40,6 +41,8 @@ def routing_policy(instance: Instance, rule: Rule) -> XCOPolicy:
     n = len(instance.xy)
     if isinstance(instance, TSPInstance) and issubclass(constructor, TSP):
         problem = constructor(n)
+        if isinstance(problem, TSPInsertion):
+            problem.stable_ranks = stable_ranks
     elif (
         not isinstance(instance, TSPInstance)
         and issubclass(constructor, CVRP)
@@ -83,10 +86,29 @@ def solve(
     rule: Rule | str | Path,
     *,
     explain: bool = False,
+    backend: str = "python",
 ) -> Solution:
     """Run one greedy construction. Pass a loaded rule to reuse it across instances."""
     if isinstance(instance, (str, Path, Mapping)):
         instance = load_instance(instance)
+    if backend == "native":
+        from . import native
+
+        result = native.load_rule(rule).solve(native.prepare(instance))
+        routes = result.routes
+        objective = validate_routes(instance, routes)
+        if not math.isclose(objective, result.objective, rel_tol=1e-12, abs_tol=1e-10):
+            raise ValueError("Native objective does not match the returned routes")
+        if not explain:
+            return Solution(routes, objective)
+        # Explanations are an independent reference replay, never a fallback solution.
+        model = rule if isinstance(rule, Rule) else load_rule(rule)
+        state, profile = routing_policy(instance, model, stable_ranks=True).explain(instance)
+        if _solution(instance, state, profile).routes != routes:
+            raise ValueError("Explanation replay changed the native route")
+        return Solution(routes, objective, profile)
+    if backend != "python":
+        raise ValueError(f"Unknown inference backend: {backend!r}")
     if not isinstance(rule, Rule):
         rule = load_rule(rule)
     policy = routing_policy(instance, rule)

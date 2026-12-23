@@ -42,6 +42,9 @@ def initialize(root: Path, problem: str, args: argparse.Namespace, jobs: list[st
         protocol=PROTOCOL,
         problem=problem,
         profile=args.profile,
+        inference_backend=args.backend,
+        equal_cost_edge_order="position" if args.backend == "native" else "numpy-default",
+        savings_order="normalized-scalar" if args.backend == "native" else "normalized-blas",
         literature=not args.synthetic_only,
         synthetic_sizes=[20, 50],
         synthetic_per_size=2 if args.profile == "smoke" else 128,
@@ -90,6 +93,8 @@ def initialize(root: Path, problem: str, args: argparse.Namespace, jobs: list[st
 def run(args: argparse.Namespace) -> None:
     smoke = args.profile == "smoke"
     folder = args.out or DEFAULT / PROTOCOL / args.profile / args.optimizer
+    if args.out is None and args.backend == "native":
+        folder = folder.with_name(f"{args.optimizer}-native")
     jobs = {}
     cases = {}
     for problem in args.problems:
@@ -102,7 +107,9 @@ def run(args: argparse.Namespace) -> None:
                 continue
             panel += panels.synthetic(problem, 2 if smoke else 128)
         cases[problem] = panel
-        jobs[problem] = study.jobs(problem, smoke, args.workers, args.optimizer)
+        jobs[problem] = study.jobs(
+            problem, smoke, args.workers, args.optimizer, backend=args.backend
+        )
         initialize(folder / problem, problem, args, jobs[problem])
     if args.stage == "fetch":
         return
@@ -184,6 +191,12 @@ def main(argv: list[str] | None = None) -> None:
         "--workers", type=int, default=1, help="Native threads per training process."
     )
     parser.add_argument("--parallel", type=int, default=1, help="Concurrent independent jobs.")
+    parser.add_argument(
+        "--backend",
+        choices=("python", "native"),
+        default="python",
+        help="Inference engine for both learned rules and controls.",
+    )
     parser.add_argument("--out", type=Path)
     parser.add_argument("--cache", type=Path, default=DEFAULT / "data")
     parser.add_argument(

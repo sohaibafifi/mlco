@@ -82,6 +82,8 @@ def main(argv: list[str] | None = None) -> None:
     bench = commands.add_parser("benchmark", help="Score one rule across JSON instances.")
     bench.add_argument("instances", type=Path, nargs="+")
     bench.add_argument("--rule", type=Path, required=True)
+    for cmd in (run, bench):
+        cmd.add_argument("--backend", choices=("python", "native"), default="python")
     args = parser.parse_args(argv)
     try:
         if args.command == "train-vrptw":
@@ -136,10 +138,13 @@ def main(argv: list[str] | None = None) -> None:
                 profile = interpret(args.instance, rule)
                 result = dict(summary=profile.summary(), counts=asdict(profile.counts))
         elif args.command == "solve":
-            result = asdict(solve(args.instance, rule, explain=args.explain))
+            result = asdict(solve(args.instance, rule, explain=args.explain, backend=args.backend))
         else:
             rows = [
-                {"instance": str(path), "objective": solve(path, rule).objective}
+                {
+                    "instance": str(path),
+                    "objective": solve(path, rule, backend=args.backend).objective,
+                }
                 for path in args.instances
             ]
             result = {"cases": rows, "mean_objective": fmean(row["objective"] for row in rows)}

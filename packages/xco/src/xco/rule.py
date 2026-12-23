@@ -87,6 +87,10 @@ def load_rule(path: str | Path) -> Rule:
 
 def save_rule(path: str | Path, construction: str, model: Scorer) -> None:
     """Write a fitted rule with its full-precision parameters and scoring convention."""
+    Path(path).write_text(rule_json(construction, model), encoding="utf-8")
+
+
+def rule_json(construction: str, model: Scorer) -> str:
     if not model.leaves:
         raise ValueError("Fit the XCO scorer before exporting it")
     if not isinstance(construction, str) or not construction:
@@ -115,4 +119,4 @@ def save_rule(path: str | Path, construction: str, model: Scorer) -> None:
         scoring="probability" if model.probability else "logit",
         root=export(model.root),
     )
-    Path(path).write_text(json.dumps(payload, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    return json.dumps(payload, indent=2, allow_nan=False) + "\n"

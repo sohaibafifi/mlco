@@ -23,6 +23,19 @@ are never used as training inputs.
 | Main fits + ablations | 20 + 140 | 20 + 140 | 20 + 140 |
 | Standard test solutions incl. controls | 44,712 | 51,824 | 60,636 |
 
+| Component | Python backend (default) | [Native backend](README.md#native-inference) |
+|---|---|---|
+| Training constructions, all problems | C++ | C++ |
+| Paired DFO, CMA-ES and tree growth | Python with native batch evaluation | Same |
+| JSON rule loading and greedy inference | Python | C++ |
+| Farthest, regret, both savings and parallel regret-3 | Python | C++ |
+| Confirmation panels | C++ rules, Python savings | C++ rules and savings |
+| Timed route validation | Python | C++ |
+| Independent replay, explanations and tables | Python | Python |
+
+The native executable also runs outside the paper runner. Keep backend results
+separate: TSP edge ranking and savings arithmetic can affect equal-cost choices.
+
 Every arm uses both optimizers and all ten seeds (6–15). Each fit spends
 256,000 constructions on the parent and 256,000 on residuals. The cost of
 learning the five branch conditions varies and is reported separately.

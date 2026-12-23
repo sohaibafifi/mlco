@@ -21,6 +21,7 @@ def tables(folder: Path, jobs: dict[str, list[Job]]) -> None:
     training = []
     for problem, group in jobs.items():
         root = folder / problem
+        backend = group[0].backend
         for job in group:
             if job.seed is None:
                 continue
@@ -46,7 +47,7 @@ def tables(folder: Path, jobs: dict[str, list[Job]]) -> None:
                     row = scores[r["panel"], r["method"], r["runs"]]
                     row[r["metric"]] = r["mean"]
         with (root / "comparisons.csv").open() as f:
-            contrasts.extend(dict(problem=problem, **r) for r in csv.DictReader(f))
+            contrasts.extend(dict(problem=problem, backend=backend, **r) for r in csv.DictReader(f))
         for (panel, method, runs), row in scores.items():
             metrics = [
                 "cases",
@@ -68,6 +69,7 @@ def tables(folder: Path, jobs: dict[str, list[Job]]) -> None:
             results.append(
                 dict(
                     problem=problem,
+                    backend=backend,
                     panel=panel,
                     method=method,
                     runs=runs,
@@ -80,7 +82,7 @@ def tables(folder: Path, jobs: dict[str, list[Job]]) -> None:
     manifest = json.loads((folder / next(iter(jobs)) / "manifest.json").read_text())
     plan = manifest["plan"]
     lines = [
-        f"# XCO · {plan['protocol']} · {plan['profile']}",
+        f"# XCO · {plan['protocol']} · {plan['profile']} · {plan['inference_backend']} inference",
         "",
         f"{len(training)} fits. Revision `{manifest['commit']}`. All available training seeds have equal weight.",
         "",

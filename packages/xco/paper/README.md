@@ -151,6 +151,41 @@ outputs/xco-paper/venv/bin/xco solve packages/xco/examples/cvrp50.json \
   --rule outputs/xco-paper/residual-v2/paper/both/cvrp/rules/paired-dfo.full-6.json --explain
 ```
 
+### Native inference
+
+```bash
+bash packages/xco/paper/run.sh smoke --backend native --parallel 4
+bash packages/xco/paper/run.sh paper --backend native --parallel 1
+```
+
+`--backend native` runs the three XCO insertion policies and every control in
+[C++17](../native/README.md). It also runs both savings controls in C++ on
+the two large confirmation panels. Training uses the same native batch kernels
+with either backend. Python handles the optimizers, independent solution
+checks, explanation replay and statistics.
+
+Use the same backend for every stage. Native outputs default to
+`outputs/xco-paper/residual-v2/<profile>/<optimizer>-native/`. The manifest
+and prediction records identify the backend. A different backend cannot
+resume in the same folder. The timer starts after loading the rule and
+preparing the input matrix. It includes the call, construction and native
+validation, and stops before copying the returned routes to Python. Use one
+process for latency measurements.
+
+Two numerical conventions matter on rounded instances:
+
+* Native TSP assigns equal insertion costs an edge rank in tour order, as in
+  the training kernel. The Python interpreter uses a stable sort for this
+  replay. The original Python backend keeps NumPy's default sort.
+* Both savings controls retain the original normalization. Native inference
+  sums the distance matrix in row order and evaluates the Generalized Savings
+  formula left to right with floating-point contraction disabled. The original
+  backend uses NumPy's mean and a BLAS dot product. Near ties can change order.
+
+These choices can change routes and costs. Compare quality and runtime from
+one backend at a time. Never attach native timings to archived Python costs.
+`--backend python` remains the default for the original protocol.
+
 ## Held-out data and scoring
 
 Every problem uses 128 synthetic test cases per size (20 and 50).

@@ -134,14 +134,17 @@ class Interpretation:
 
 
 def interpret(
-    instance: Instance | Mapping[str, Any] | str | Path, rule: Rule | str | Path
+    instance: Instance | Mapping[str, Any] | str | Path,
+    rule: Rule | str | Path,
+    *,
+    stable_ranks: bool = False,
 ) -> Interpretation:
     """Profile the same single greedy trajectory as solve(..., explain=True)."""
     if isinstance(instance, (str, Path, Mapping)):
         instance = load_instance(instance)
     if not isinstance(rule, Rule):
         rule = load_rule(rule)
-    policy = routing_policy(instance, rule)
+    policy = routing_policy(instance, rule, stable_ranks=stable_ranks)
     depths, _ = _structure(rule)
     counts = DecisionCounts()
     winners = []

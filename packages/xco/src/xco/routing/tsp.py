@@ -137,6 +137,10 @@ class TSPInsertion(TSP):
     The default seed joins city zero to its farthest neighbour.
     """
 
+    # The archived Python protocol used NumPy's default sort. Replay the native
+    # kernel with equal insertion costs ordered by edge position instead.
+    stable_ranks = False
+
     concept_names: ClassVar[list[str]] = [
         "delta",  # insertion cost (d(i,k)+d(k,j)-d(i,j)) / scale
         "delta_gap",  # (delta - smallest delta over all candidates) / scale
@@ -197,7 +201,10 @@ class TSPInsertion(TSP):
             [
                 delta / scale,
                 (delta - M.min()) / scale,
-                np.minimum(M.argsort(1).argsort(1)[r, e], self.RANK_CAP),
+                np.minimum(
+                    M.argsort(1, kind="stable" if self.stable_ranks else None).argsort(1)[r, e],
+                    self.RANK_CAP,
+                ),
                 (delta - S[r, 0]) / scale,
                 regret / scale,
                 D[np.ix_(U, t)].min(1)[r] / scale,

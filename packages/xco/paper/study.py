@@ -9,6 +9,7 @@ from pathlib import Path
 from time import perf_counter
 
 import xco
+from xco import native
 from xco.optim import OPTIMIZERS
 from xco.tree import BUDGET, SMOKE_BUDGET, arms
 from xco.tree_data import TASKS
@@ -23,17 +24,22 @@ class Job:
     seed: int | None
     construction: str
     parameters: dict
+    backend: str = "python"
 
     @property
     def name(self) -> str:
         return self.method if self.seed is None else f"{self.method}-{self.seed}"
 
 
-def jobs(problem: str, smoke: bool, workers: int, optimizer: str = "both") -> list[Job]:
+def jobs(
+    problem: str, smoke: bool, workers: int, optimizer: str = "both", *, backend: str = "python"
+) -> list[Job]:
+    if backend not in ("python", "native"):
+        raise ValueError(f"Unknown inference backend: {backend}")
     if optimizer not in (*OPTIMIZERS, "both"):
         raise ValueError(f"Unknown optimizer: {optimizer}")
     construction = TASKS[problem].construction
-    result = [Job(method, None, construction, {}) for method in CONTROLS[problem]]
+    result = [Job(method, None, construction, {}, backend) for method in CONTROLS[problem]]
     for arm in arms(problem):
         for seed in range(6, 7 if smoke else 16):
             for opt in OPTIMIZERS if optimizer == "both" else (optimizer,):
@@ -44,7 +50,7 @@ def jobs(problem: str, smoke: bool, workers: int, optimizer: str = "both") -> li
                     workers=workers,
                     budget=SMOKE_BUDGET if smoke else BUDGET,
                 )
-                result.append(Job(f"{opt}.{arm}", seed, construction, params))
+                result.append(Job(f"{opt}.{arm}", seed, construction, params, backend))
     return result
 
 
@@ -136,11 +142,27 @@ def infer(job: Job, root: Path, cases: list[Case]) -> None:
     if path.exists():
         return
     print("Solving", job.construction, job.name, len(cases), "cases", flush=True)
-    rule = None if job.seed is None else xco.load_rule(root / "rules" / (job.name + ".json"))
+    cpp = job.backend == "native"
+    path_rule = root / "rules" / (job.name + ".json")
+    model = native.load_rule(path_rule) if cpp and job.seed is not None else None
+    rule = xco.load_rule(path_rule) if not cpp and job.seed is not None else None
     lines = []
     for case in cases:
-        start = perf_counter()
-        solution = baseline(job.method, case) if rule is None else xco.solve(case.instance, rule)
+        # Both native arms receive the same prebuilt inputs. Time the solver and
+        # its validation, not conversion, serialization or the independent replay.
+        if cpp:
+            instance = native.prepare(case.instance)
+            start = perf_counter()
+            solution = (
+                instance.baseline(job.method, case.limit or 0)
+                if model is None
+                else model.solve(instance)
+            )
+        else:
+            start = perf_counter()
+            solution = (
+                baseline(job.method, case) if rule is None else xco.solve(case.instance, rule)
+            )
         ms = 1000 * (perf_counter() - start)
         lines.append(
             json.dumps(
@@ -149,6 +171,7 @@ def infer(job: Job, root: Path, cases: list[Case]) -> None:
                     panel=case.panel,
                     rule=stamp,
                     job=job.name,
+                    backend=job.backend,
                     ms=ms,
                     routes=solution.routes,
                     distance=solution.objective,
